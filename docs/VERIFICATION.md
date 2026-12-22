@@ -85,6 +85,17 @@ $env:EXCELCLI_RUN_LIVE = '1'
 - 从 GitHub 安装验证：在干净临时项目中执行 `pnpm add github:zylhuang/dsh-excelcli#v1.0.0 --ignore-scripts`，成功安装 `dsh-excelcli@1.0.0` 及其依赖；在已安装目录运行 `test/adapter.test.mjs`，4/4 通过；临时目录随后清理。
 - 当前 Desktop profile 的插件依赖在迁移后为 `link:C:/Users/webber/webber/我的资料库/DEV/dsh-excelcli`，运行时工具 `excelcli` 与技能 `excelcli-live` 均恢复可用。
 
+## README 条件格式演示视频（2026-12-22）
+
+- 交付物：[动画 GIF](assets/excelcli-live-demo.gif)（约 1.1 MB，README 内嵌）、[MP4](assets/excelcli-live-demo.mp4)（约 0.45 MB，1600×1086，7.13 秒，15 fps，H.264）；空白起始工作簿为 [examples/live-pulse-demo.xlsx](../examples/live-pulse-demo.xlsx)。
+- 录制前，工作簿被完全清空为空白工作表；没有预置标题、表头、公式、样式、合并单元格或条件格式。空白工作簿仅由 `openpyxl` 保存，并在真实 Excel 中可见打开。
+- 录制使用 `.test-output/recording/raw.mp4`：**整张物理桌面的真实录屏**（1600×956 缩放捕获，Excel 在前台运行，DSH Desktop 窗口被缩小并固定在右侧边缘、置顶但不遮挡表格，工作簿会话通过当前安装的 `excelcli` 驱动）。录屏期间 Excel 保持打开，未关闭/重开工作簿。
+- Prompt 画面显示真实用户消息「根据第四季度上报的数据，汇总数据」。Agent 从空白开始完成 16 次 `excelcli` 命令：重命名工作表、批量建立表头/区域/公式/样式、设置缩放、添加 4 条条件格式规则、逐行写入 6 个区域 10–12 月收入、写入目标与 `PENDING` 状态、修订两个 12 月值、将 6 个状态改为 `DONE`。
+- 条件格式规则：`B6:D11` 使用最小-中位（50 百分位）-最大三色色阶；`H6:H11` 使用 80%–100%–120% 的三色色阶；`G6:G11` 用单元格值等于 `PENDING`（黄底深黄字）与 `DONE`（绿底深绿字）两条规则。建表阶段的标题/表头/卡片等为固定样式；**所有随数据变化的填充色**（收入矩阵、达标率、状态）均来自条件格式，没有任何数据单元格被手动填色。
+- 初始数据填完后的读回验证：`TOTAL=439`、`TOP REGION=华东`、`DONE 0 / 6`；修订 `D8=124`、`D9=86` 后：`TOTAL=497`、`TOP REGION=华南`、`GROWTH=52%`、`VS TARGET=108%`；状态改 `DONE` 后：`6 / 6`。录屏帧中可见 `PENDING` 黄色列在最后一次纯值写入后变为六个绿色 `DONE`，124/123 的达标率格子为深绿色；条件格式规则经 `conditionalformat list-rules` 核实为 `="PENDING"` / `="DONE"`。
+- 为在几秒内展示完整过程，成片是**变速**的：建表阶段 12×、建规则 4.5×、逐行填数 3×、修订与完成阶段 1.7×、最终停留 1.2×，开头短暂定格；没有伪造或重排表格画面，只有叠加的品牌条、字幕与进度条。成片 107 帧，时长 7.133 秒。
+- 可复现脚本：[create_video_demo.py](../scripts/create_video_demo.py)、[demo_recipe.mjs](../scripts/demo_recipe.mjs)、[record_video_demo.mjs](../scripts/record_video_demo.mjs)、[compose_video_demo.py](../scripts/compose_video_demo.py)。录制与合成前曾在独立隐藏副本上 `--check` 验证配方，最后在空白可见工作簿上正式录制。
+
 ## 未能视觉验证的部分
 
 桌面控制工具两次在枚举 DeepSeek Harness Desktop 窗口时超时，因此**没有取得插件详情页的渲染截图**，不能声称已在运行中的 DSH 页面目视确认插件图标、中文/英文 locale 的实际排版与详情页布局。已核验的是：安装结果与运行态注册、中英文 locale JSON 及 `meta.title`/`meta.description` 字段、`icon.svg` 资源的文件名/格式/声明路径和大小（远低于 256 KiB 限制）。元数据没有声明 `meta.detail`，所以详情页预期回退到包 README；README 存在且可读。插件的 Host 功能、工具、技能和真实 Excel 编辑/保存均已实际操作验证。

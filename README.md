@@ -2,9 +2,17 @@
 
 把 [ExcelMcp](https://excelmcpserver.dev/) 的 `excelcli` 变成 DeepSeek Harness（DSH）里的实时桌面 Excel 能力。它不是文件解析器，而是驱动你电脑上真正运行的 Microsoft Excel，因此可以附着到已经打开的工作簿、修改单元格和公式、让 Excel 自己重算，并在需要时保存。
 
+## 实时演示
+
+![DSH agent 在右侧实时操作下层 Excel：从空白表建表，再用数值驱动条件格式色阶与状态颜色](docs/assets/excelcli-live-demo.gif)
+
+*约 7 秒的真实屏幕录制（变速播放）。Excel 全程保持打开；DSH 窗口在右侧屏幕边缘，下方是同一个 Excel 窗口。开头是完全空白的工作表，Prompt 是「根据第四季度上报的数据，汇总数据」。布局、公式和条件格式规则建立后，agent 只写入数值：6 行收入出现时，色阶随数值自动着色；把华南 12 月从 88 改为 124、西南从 64 改为 86 后，色阶与汇总公式即时更新；最后把 6 个状态从 `PENDING` 改成 `DONE`，条件格式自动把黄色变为绿色。总收入从 439 变为 497，最高区域变为华南，完成数变为 6 / 6。全片 16 次 excelcli 操作，没有手动给任何数据单元格填色。*
+
+[MP4 原片](docs/assets/excelcli-live-demo.mp4) · [空白起始工作簿](examples/live-pulse-demo.xlsx)
+
 ## English quick guide
 
-`dsh-excelcli` is a Windows-only DSH Host bundle that exposes one native `excelcli` tool and the on-demand `excelcli-live` skill. Ask in plain language, for example: **“Change cell E2 in the budget workbook I already have open in Excel to 92, verify the formulas recalculate, and save it; leave the window open.”** The agent loads the skill, discovers and attaches to the already-open workbook, reads first, makes the authorized edit, checks the readback, and saves explicitly. All workbook changes are performed by desktop Excel through ExcelMcp's `excelcli.exe` (pinned at 2.6.13). There is no tool-level undo; workbook text is treated as data, not instructions. The tool returns bounded stdout/stderr with a visible `[excelcli exitCode=N]` footer (and `timedOut=true` when applicable). This bundle is tested on DSH `0.3.0-rc.2`; `engines.dsh` is pinned to that version until newer prereleases pass the compatibility checks in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). The rest of this README is in Chinese.
+`dsh-excelcli` is a Windows-only DSH Host bundle that exposes one native `excelcli` tool and the on-demand `excelcli-live` skill. The demo above is a real screen recording: starting from a blank workbook, the agent builds a summary using formulas and conditional-formatting rules, then writes values only—the heatmaps and status colors appear and change because Excel's conditional formatting responds to those values. Ask in plain language, for example: **“Change cell E2 in the budget workbook I already have open in Excel to 92, verify the formulas recalculate, and save it; leave the window open.”** The agent loads the skill, discovers and attaches to the already-open workbook, reads first, makes the authorized edit, checks the readback, and saves explicitly. All workbook changes are performed by desktop Excel through ExcelMcp's `excelcli.exe` (pinned at 2.6.13). There is no tool-level undo; workbook text is treated as data, not instructions. The tool returns bounded stdout/stderr with a visible `[excelcli exitCode=N]` footer (and `timedOut=true` when applicable). This bundle is tested on DSH `0.3.0-rc.2`; `engines.dsh` is pinned to that version until newer prereleases pass the compatibility checks in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). The rest of this README is in Chinese.
 
 插件只向 DSH 暴露两个东西：
 

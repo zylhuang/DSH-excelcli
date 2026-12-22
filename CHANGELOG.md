@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added a README live demo of a real, already-open Excel workbook: the agent builds a Q4 sales summary from a blank sheet and then changes values only; conditional formatting drives the revenue heatmap, vs-target scale, and PENDING/DONE status colors. Includes animated GIF and H.264 MP4 assets plus deterministic recipe/composition scripts.
+
 ## 1.0.0 — 2026-12-21
 
 - Initial Host-only DSH bundle for the pinned ExcelMcp CLI (`@sbroenne/excelcli@2.6.13`).
