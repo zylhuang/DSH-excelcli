@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { apply, inject, name, TOOL_DEFINITION } from '../index.js'
 
 function loadIntoFakeContext() {
@@ -15,6 +16,12 @@ function loadIntoFakeContext() {
 test('exports the minimal Host plugin surface', () => {
   assert.equal(name, 'dsh-excelcli')
   assert.deepEqual(inject, ['tools', 'skills'])
+})
+
+test('does not declare a hard DSH version gate', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.equal(Object.hasOwn(manifest.engines ?? {}, 'dsh'), false)
+  assert.match(manifest.engines.node, /^>=/u)
 })
 
 test('registers one generic excelcli tool and one on-demand skill', () => {

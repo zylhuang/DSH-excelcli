@@ -1,6 +1,6 @@
 {
   "name": "dsh-excelcli",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Run ExcelMcp's excelcli against live desktop Excel workbooks from DeepSeek Harness.",
   "keywords": [
     "deepseek-harness",
@@ -48,8 +48,7 @@
     "icon.svg"
   ],
   "engines": {
-    "node": ">=24.22.3",
-    "dsh": "0.3.0-rc.2"
+    "node": ">=24.22.3"
   },
   "dsh": {
     "manifestVersion": 1,

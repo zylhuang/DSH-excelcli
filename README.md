@@ -12,7 +12,7 @@
 
 ## English quick guide
 
-`dsh-excelcli` is a Windows-only DSH Host bundle that exposes one native `excelcli` tool and the on-demand `excelcli-live` skill. The demo above is a real screen recording: starting from a blank workbook, the agent builds a summary using formulas and conditional-formatting rules, then writes values only—the heatmaps and status colors appear and change because Excel's conditional formatting responds to those values. Ask in plain language, for example: **“Change cell E2 in the budget workbook I already have open in Excel to 92, verify the formulas recalculate, and save it; leave the window open.”** The agent loads the skill, discovers and attaches to the already-open workbook, reads first, makes the authorized edit, checks the readback, and saves explicitly. All workbook changes are performed by desktop Excel through ExcelMcp's `excelcli.exe` (pinned at 2.6.13). There is no tool-level undo; workbook text is treated as data, not instructions. The tool returns bounded stdout/stderr with a visible `[excelcli exitCode=N]` footer (and `timedOut=true` when applicable). This bundle is tested on DSH `0.3.0-rc.2`; `engines.dsh` is pinned to that version until newer prereleases pass the compatibility checks in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). The rest of this README is in Chinese.
+`dsh-excelcli` is a Windows-only DSH Host bundle that exposes one native `excelcli` tool and the on-demand `excelcli-live` skill. The demo above is a real screen recording: starting from a blank workbook, the agent builds a summary using formulas and conditional-formatting rules, then writes values only—the heatmaps and status colors appear and change because Excel's conditional formatting responds to those values. Ask in plain language, for example: **“Change cell E2 in the budget workbook I already have open in Excel to 92, verify the formulas recalculate, and save it; leave the window open.”** The agent loads the skill, discovers and attaches to the already-open workbook, reads first, makes the authorized edit, checks the readback, and saves explicitly. All workbook changes are performed by desktop Excel through ExcelMcp's `excelcli.exe` (pinned at 2.6.13). There is no tool-level undo; workbook text is treated as data, not instructions. The tool returns bounded stdout/stderr with a visible `[excelcli exitCode=N]` footer (and `timedOut=true` when applicable). This bundle has been verified on DSH `0.3.0-rc.2` and retested after upgrading to `0.3.0-rc.4`. It intentionally declares no `engines.dsh` hard version gate; it relies on the minimal Host extension points described in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md), so rerun its smoke tests after future DSH upgrades. The rest of this README is in Chinese.
 
 插件只向 DSH 暴露两个东西：
 
@@ -108,7 +108,7 @@ src/excelcli.js           纯 Node.js：定位原生 exe、argv 数组启动、�
 - Windows 10 或更高版本；当前提供 x64 和 ARM64 的固定运行时。
 - 本机安装桌面版 Microsoft Excel 2016 或更高版本，并且 Excel 位于已登录用户的交互式桌面会话中。Web 版 Excel、纯云环境或普通无桌面 CI 不适用。
 - 需要 Excel 许可允许的自动化；受 IRM/AIS 保护、需要认证提示的工作簿会要求可见的 Excel 窗口。
-- 当前精确要求 DSH `0.3.0-rc.2`。`engines.dsh` 精确锁定此处唯一实跑验证的版本；新版本通过兼容性测试后才放宽范围，不会在未验证的更新上冒险加载。
+- 不设置 DSH 版本硬限制。原先精确锁定 `0.3.0-rc.2` 的 `engines.dsh` 已移除；插件已在 `0.3.0-rc.2` 与 `0.3.0-rc.4` 上实测通过，后续 DSH 更新会继续尝试加载。升级后建议按 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) 运行兼容性冒烟测试；若公开扩展点发生变化，只需调整极小的 `index.js` 适配层。
 - 本插件只负责 excelcli 的入口；不包含 Microsoft Excel、ExcelMcp 源码或云服务。
 
 ## 权限与安全

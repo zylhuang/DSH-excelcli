@@ -4,6 +4,16 @@
 
 > 2026-12-22：源码目录已从桌面迁移到 `C:\Users\webber\webber\我的资料库\DEV\dsh-excelcli`。迁移后重新生成了 pnpm 依赖链接、重新安装到 Desktop profile，并重跑单元测试与 `excelcli` 工具冒烟测试，全部通过。
 
+## DSH 0.3.0-rc.4 升级验证（2026-12-22）
+
+- **升级前状态**：`cordis_inspect Runtime.getVersion` 返回 `0.3.0-rc.4`；`plugin_manager list_bundles` 显示 `dsh-excelcli@1.0.0` 为 `enabled: true, installed: true`，但带 `error.code = incompatible-version`：`runtimeVersion = 0.3.0-rc.4`，`requirements["engines.dsh"] = 0.3.0-rc.2`。此时 `Config.listConfigs(name=dsh-excelcli)` 为空，工具与技能目录里没有该插件。
+- **迁移说明与接口核对**：读取安装包 `docs/upgrade-guide/README.md`，索引中没有 `v0.3.0-rc.3` / `v0.3.0-rc.4` 的额外条目；`v0.3.0-rc.2` 的条目（chat 预设工具范围、`computer-use` 默认技能、CUA 设置）不影响本插件的扩展点。读取 rc.4 的 `dsh-tools/src/contracts.ts`，原始 `ToolDefinition` 的 `name` / `description` / `parameters` / `output` / `execute(args, exec)` 仍存在；`ctx.skills.register` 扩展点仍在。
+- **修改**：`package.json` 版本号 `1.0.0 → 1.0.1`，从 `engines` 中完全删除 `dsh` 字段（不再声明硬性 DSH 版本限制），保留 `node >= 24.22.3`。运行时插件代码 `index.js` / `src/` 无需改动。
+- **重新启用**：用错 `set_plugin include:excelcli` 时因该插件行尚未组合而返回 `unknown-plugin`；调用 `plugin_manager set_bundle(target=dsh-excelcli, enabled=true)` 触发重新组合后返回 `application: applied`。随后 `Config.listConfigs(name=dsh-excelcli)` 返回 `include:excelcli`、`status: schema`；当前会话的工具定义中重新出现 `excelcli`，技能目录中重新出现 `excelcli-live`。
+- **真实工具调用（通过升级后的 DSH `excelcli` 工具）**：`excelcli ["--version"]` 返回 `2.6.13`、exitCode 0；`session list` 成功；对一次性副本 `.test-output/rc4-upgrade-test.xlsx` 依次 `session open` → 读取 `Sales!E2:F2 = [88, 1056]` → 写 `E2=93` → 读回 `[93, 1116]`（公式已重算）→ `session save` 成功 → 带 `--save` 关闭会话；后台服务已 `service stop`，Excel 进程退出。
+- **自动化测试**：在 rc.4 运行时上以 `EXCELCLI_RUN_LIVE=1 EXCELCLI_RUN_EXCEL=1` 运行 `test/*.test.mjs`，**17 / 17 通过**（含适配、超时、取消、编码、新增的无 `engines.dsh` 版本闸门回归测试，以及真实 Excel 打开-编辑-重算-保存往返）。
+- **已知取舍**：不再有版本闸门，所以未来若 DSH 破坏这些公开扩展点，需要升级插件适配；当前 rc.4 实际运行与工具/技能调用均通过。验证只覆盖 rc.2 与 rc.4 等已测版本，不能保证未测试版本也必然兼容。
+
 ## 环境
 
 | 项目 | 值 |
