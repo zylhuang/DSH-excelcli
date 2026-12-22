@@ -1,0 +1,82 @@
+# 验证记录
+
+日期：2026-12-21（Asia/Shanghai）。所有真实验证都在工作区中的一次性副本 `.test-output/live-attach.xlsx` 上进行（该副本不进入发布 tarball）；包内 `examples/live-demo.xlsx` 保持为干净示例（E2 = 88）。
+
+> 2026-12-22：源码目录已从桌面迁移到 `C:\Users\webber\webber\我的资料库\DEV\dsh-excelcli`。迁移后重新生成了 pnpm 依赖链接、重新安装到 Desktop profile，并重跑单元测试与 `excelcli` 工具冒烟测试，全部通过。
+
+## 环境
+
+| 项目 | 值 |
+|---|---|
+| 操作系统 | Windows 10 专业版 10.0.19045，x64 桌面会话 |
+| DeepSeek Harness Desktop | `0.3.0-rc.2`（`cordis_inspect Runtime.getVersion`） |
+| Excel | Microsoft 365 桌面版 `16.0.17932.21222` |
+| ExcelMcp CLI | `2.6.13`，`@sbroenne/excelcli-win32-x64`，由锁定依赖解析为原生 `excelcli.exe` |
+| 插件 | `dsh-excelcli@1.0.0`，`dsh-excelcli` bundle，plugin row `include:excelcli` |
+
+## 安装与注册
+
+- 首次安装时 `plugin_manager install_bundle` 传入当时的桌面目录，结果：`stage: "enable"`、`application: "applied"`、`enabled: true`、`version: "1.0.0"`、`warnings: []`。源码迁移后以 DEV 目录重新安装，profile 依赖成功切换为该路径，工具与技能恢复注册。
+- 插件管理列表确认：`dsh-excelcli` 为 profile 依赖，`installed: true`、`enabled: true`，包含 row `excelcli`（entry `include:excelcli`）。
+- 运行中 `cordis_inspect Config.listConfigs` 查到 `include:excelcli`，状态 `schema`；可选的 `cliPath` 配置 schema 可读。
+- 运行中的工具目录新增了唯一原生工具 `excelcli`；会话技能目录新增了 `excelcli-live`，并成功加载了完整技能正文。
+- `excelcli --version` 工具调用成功，返回 ExcelMcp `2.6.13`。
+
+## 自动化测试
+
+使用 DSH 自带的 Node.js 24.22.3 运行：
+
+```powershell
+$env:EXCELCLI_RUN_LIVE = '1'
+& '<DSH_NODE>' --test test/*.test.mjs
+```
+
+最近一次（同时设置 `EXCELCLI_RUN_LIVE=1`、`EXCELCLI_RUN_EXCEL=1`）：**16 / 16 通过，0 失败，0 跳过**。覆盖：
+
+- DSH 适配层导出、单个工具与单个技能注册、工具参数校验、输出渲染/截断/错误标记；
+- 进程 stdout/stderr/退出码、非零退出、输出上限、1000 ms 超时（返回 124）、调用方取消（AbortError）以及子进程清理；
+- 非法参数/超时值拒绝；
+- UTF-8、截断在 UTF-8 多字节字符中间、GBK OEM 帮助文本解码；
+- 固定版本原生依赖解析、`cliPath` 绝对路径覆盖及相对路径拒绝；
+- `EXCELCLI_RUN_LIVE=1` 时真实 `excelcli --version` 与 `-q session list` JSON。
+- `EXCELCLI_RUN_EXCEL=1` 时，自动把示例复制到临时目录，使用真实 Excel 执行：`session open` → 读 E2:F2 为 `[88, 1056]` → 写入 E2=92 → 读回 `[92, 1104]` → 保存并关闭 → 重新打开 → 读回 `[92, 1104]`、F2 仍为 `=D2*E2` → 关闭并删除临时副本。该测试不需要事先手工打开工作簿，也不触碰任何业务文件。
+
+## 真实 Excel 端到端
+
+1. 将 `examples/live-demo.xlsx` 复制为 `.test-output/live-attach.xlsx`。
+2. 用本机 `EXCEL.EXE` 打开副本。受保护视图提示下，通过 Excel 无障碍控件点击“启用编辑(E)”（该文件是我们自己创建的测试数据）。
+3. `excelcli ["-q","session","discover"]` 返回：
+   - `workbookId: "d990004f7c554d07937abe8d0bb379b4"`，`name: "live-attach.xlsx"`，`saved: true`，`autoSaveOn: false`，`protectedView: false`，`complete: true`。
+4. `excelcli ["-q","session","attach","--workbook-id","..."]` 成功附着到已打开的工作簿，返回新的 `sessionId`，没有重新打开或另存文件。`session list` 显示 `isAttached: true`、`isExcelVisible: true`、`canClose: true`、`excelState: "ready"`。
+5. `workbook get-info` 显示 `saved: true`、`readOnly: false`、`autoSaveOn: false`。
+6. `workbook inspect` 得到 `Sales` 工作表（`$A$1:$F$8`）和 `SalesData` 表格（`$A$1:$F$6`）。
+7. `range get-values A1:F8` 成功读取中文单元格（JSON 中以 `\uXXXX` 转义返回）以及 Excel 已计算的收入：F2 = 1056、F8 = 5544。`range get-formulas F2:F8` 返回 `=D2*E2` … `=SUM(F2:F6)` 及对应计算值。
+8. 默认覆盖保护测试：未带 `--overwrite-policy allow` 时尝试将 E2 写为 99，返回 `range.set-values`、`success: false`、`category: "Conflict"`、`conflicting addresses: $E$2`，明确说明未尝试写入；工具渲染为 `[excelcli exit code: 1]`。随后 E2 仍为 88。
+9. 获得用户本次任务授权后，执行 `range set-values E2 = 92 --overwrite-policy allow`，`success: true`。
+10. 立即读回 E2:F2，得到 `[92, 1104]`：**Excel 的活公式 `=D2*E2` 自动重算，F2 从 1056 变为 1104**。
+11. 保存前 `workbook get-info` 显示 `saved: false`；随后 `session save` 返回 `success: true`，`data.saved: true`。
+12. 保存后再次 `workbook get-info` 为 `saved: true`；读回 E2:F2 仍为 `[92, 1104]`。另用 `openpyxl` 从磁盘读取该副本：E2 = 92，F2 的缓存值为 1104、公式仍为 `=D2*E2`，F8 的缓存值与公式为 5592 / `=SUM(F2:F6)`，E2 已更新。**核对的是保存后的文件，而不只是内存中的 Excel 状态。**
+13. 可见的 Excel 窗口显示了修改后的 `¥92.00`、`¥1,104.00` 和合计 `¥5,592.00`。截图作为 `docs/assets/live-verification.webp` 随文档保存（同时保留在 `.test-output/live-verification.webp`），由桌面控制工具从真实 Excel 窗口捕获。
+
+## 清理
+
+- 调用 `session close --session <sessionId> --save` 关闭测试会话，`session list` 的 `count` 回到 0。
+- `service stop` 成功；`service status` 返回 `daemonState: "stopped"`、`retainedExcelProcessCount: 0`。
+- 检查系统进程：没有残留 `EXCEL.EXE` 或 `excelcli.exe`。ExcelMcp 服务与 Excel 进程均回到开始时的未运行状态。
+- `.test-output/live-attach.xlsx` 保留为已修改并保存的测试证物；它不是业务文件。
+
+注：自动 Excel 往返测试会按需启动 ExcelMcp 后台服务；运行后可用 `excelcli -q service stop` 让服务回到停止状态。最终交付前已再次停止服务，并确认无残留 Excel/excelcli 进程。
+
+## 独立用户体验审阅与修复
+
+交付前由一个只读的 UX 审阅子代理检查了工具/技能描述、README、locale、图标与验证证据。没有阻断问题；已修复它指出的实质问题：
+
+- README 示例的“要求保存”与技能“仅在授权时保存”一致；
+- 所有工具结果（包括成功与超时）都在模型可见文本中渲染 `exitCode` 和 `timedOut`，不再只存在于 canonical JSON；
+- `engines.dsh` 改为精确锁定实际验证版本；新增真实 Excel 自动往返测试；明确 DSH 新版本仍需通过兼容测试；
+- 覆盖参数文档修正为 `--overwrite-policy allow`，预览指引补充必需的 `--sheet-name`；
+- README 顶部加入英文快捷使用说明，英文 locale 描述给出明确调用示例；澄清 `@deepseek-ai/schemastery` 是可选配置所用的通用 schema 库，不是 DSH 运行时插件依赖。
+
+## 未能视觉验证的部分
+
+桌面控制工具两次在枚举 DeepSeek Harness Desktop 窗口时超时，因此**没有取得插件详情页的渲染截图**，不能声称已在运行中的 DSH 页面目视确认插件图标、中文/英文 locale 的实际排版与详情页布局。已核验的是：安装结果与运行态注册、中英文 locale JSON 及 `meta.title`/`meta.description` 字段、`icon.svg` 资源的文件名/格式/声明路径和大小（远低于 256 KiB 限制）。元数据没有声明 `meta.detail`，所以详情页预期回退到包 README；README 存在且可读。插件的 Host 功能、工具、技能和真实 Excel 编辑/保存均已实际操作验证。

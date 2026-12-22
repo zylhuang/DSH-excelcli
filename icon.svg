@@ -1,0 +1,12 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="dsh-excelcli-sheet" x1="9" y1="5" x2="25" y2="31" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2BB68A"/>
+      <stop offset="1" stop-color="#0B765F"/>
+    </linearGradient>
+  </defs>
+  <rect x="7" y="4.5" width="21" height="27" rx="4" fill="url(#dsh-excelcli-sheet)"/>
+  <path d="M8 10.25H27M8 15.75H27M8 21.25H27M8 26.75H27" stroke="#DFFFF0" stroke-opacity=".55" stroke-width="1.1"/>
+  <path d="M13 5V31M18.5 5V31M24 5V31" stroke="#DFFFF0" stroke-opacity=".55" stroke-width="1.1"/>
+  <path d="M25.25 14.5L19.5 22.2H23.4L21.4 29L29.15 19.7H25.05L25.25 14.5Z" fill="#FFD166" stroke="#084C40" stroke-width="1.35" stroke-linejoin="round"/>
+</svg>

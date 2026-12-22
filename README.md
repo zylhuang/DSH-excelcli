@@ -1,0 +1,147 @@
+# dsh-excelcli
+
+把 [ExcelMcp](https://excelmcpserver.dev/) 的 `excelcli` 变成 DeepSeek Harness（DSH）里的实时桌面 Excel 能力。它不是文件解析器，而是驱动你电脑上真正运行的 Microsoft Excel，因此可以附着到已经打开的工作簿、修改单元格和公式、让 Excel 自己重算，并在需要时保存。
+
+## English quick guide
+
+`dsh-excelcli` is a Windows-only DSH Host bundle that exposes one native `excelcli` tool and the on-demand `excelcli-live` skill. Ask in plain language, for example: **“Change cell E2 in the budget workbook I already have open in Excel to 92, verify the formulas recalculate, and save it; leave the window open.”** The agent loads the skill, discovers and attaches to the already-open workbook, reads first, makes the authorized edit, checks the readback, and saves explicitly. All workbook changes are performed by desktop Excel through ExcelMcp's `excelcli.exe` (pinned at 2.6.13). There is no tool-level undo; workbook text is treated as data, not instructions. The tool returns bounded stdout/stderr with a visible `[excelcli exitCode=N]` footer (and `timedOut=true` when applicable). This bundle is tested on DSH `0.3.0-rc.2`; `engines.dsh` is pinned to that version until newer prereleases pass the compatibility checks in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). The rest of this README is in Chinese.
+
+插件只向 DSH 暴露两个东西：
+
+- 一个原生工具 `excelcli`，接收传给 `excelcli.exe` 的参数数组；
+- 一个按需加载的技能 `excelcli-live`，说明发现、附着、检查、修改、验证和保存的流程。
+
+## 安装
+
+### 从 GitHub 安装（推荐）
+
+仓库地址：<https://github.com/zylhuang/dsh-excelcli>
+
+命令行 profile：
+
+```powershell
+dsh plugin --profile web add github:zylhuang/dsh-excelcli
+```
+
+Desktop 版：打开左侧 **插件** 页面，添加插件并输入：
+
+```text
+github:zylhuang/dsh-excelcli
+```
+
+也可以输入仓库 URL `https://github.com/zylhuang/dsh-excelcli`。如需完全可复现的安装，把地址换成完整提交 SHA 的 Git 规格：
+
+```powershell
+dsh plugin --profile web add "git+https://github.com/zylhuang/dsh-excelcli.git#<full-commit-sha>"
+```
+
+安装时 pnpm 会根据 `package.json` 安装固定版本的 `@sbroenne/excelcli@2.6.13`；无需预先在 PATH 上安装 `excelcli`、npm 或 Node。
+
+### 本地开发安装
+
+在本目录执行 `pnpm install --ignore-scripts` 后，把此目录链接进 profile。命令行示例：
+
+```powershell
+dsh plugin --profile <profile> add link:<this-directory>
+```
+
+Desktop profile 的本地开发也可以在插件页面添加本地目录。**链接安装依赖原目录**：源码目录需要保留，修改文件会直接改变已安装插件；若不再开发，改用上面的 GitHub/npm 包安装，让 DSH 的 profile 保存自己的副本。
+
+### npm
+
+包名 `dsh-excelcli` 目前尚未发布到 npm；发布后可在插件页面填 `dsh-excelcli`，或用 `dsh plugin --profile web add dsh-excelcli` 安装。
+
+## 怎么用
+
+直接用自然语言告诉 agent，例如：
+
+> 我用 Excel 打开了一个预算表，你把“差旅”这一行的金额改成 1200，写个备注，检查公式结果，然后保存；先别关我的窗口。
+
+Agent 会调用 `excelcli-live` 技能，并通过 `excelcli` 工具执行类似下面的操作：
+
+```text
+excelcli { "args": ["-q", "session", "discover"] }
+excelcli { "args": ["-q", "session", "attach", "--workbook-id", "<id>"] }
+excelcli { "args": ["-q", "workbook", "get-info", "--session", "<sessionId>"] }
+excelcli { "args": ["-q", "range", "get-values", "--session", "<sessionId>", "--sheet-name", "Sheet1", "--range-address", "A1:F20"] }
+excelcli { "args": ["-q", "range", "set-values", "--session", "<sessionId>", "--sheet-name", "Sheet1", "--range-address", "E4", "--values", "[[1200]]", "--overwrite-policy", "allow"] }
+excelcli { "args": ["-q", "range", "get-values", "--session", "<sessionId>", "--sheet-name", "Sheet1", "--range-address", "E4"] }
+excelcli { "args": ["-q", "session", "save", "--session", "<sessionId>"] }
+```
+
+命令语法以 `excelcli --help`、`excelcli list-actions` 和具体操作的 `--help` 为准。技能文档只记录稳定流程，不复制数百个命令。
+
+## 设计
+
+```text
+DSH Host（仅注册工具和技能）
+    │
+    ▼
+index.js                  单个原生工具；参数校验；按需技能
+    │
+    ▼
+src/excelcli.js           纯 Node.js：定位原生 exe、argv 数组启动、取消/超时、输出边界
+    │  shell: false
+    ▼
+@sbroenne/excelcli@2.6.13 → 自带的 excelcli-win32-*.exe → ExcelMcp 后台服务 → 桌面 Excel
+```
+
+- **不依赖 PATH、`npx` 或 PowerShell。** 依赖通过 `@sbroenne/excelcli` 的 optional dependencies 安装对应的原生运行时，再由包装包解析到 `excelcli.exe`。即使 DSH 的 shell PATH 中没有 Node、npm 或 PowerShell 7，也能工作。
+- **默认用固定版本，可显式覆盖。** 一般无需配置；高级用户可以在插件配置中设置 `cliPath` 为另一个本地 `excelcli.exe` 的绝对路径。未设置时始终使用此包固定的依赖。
+- **不把 64 个 MCP 工具塞进提示。** 常驻成本只有一个通用工具定义；技能仅在被加载时占用上下文。详细选项通过 CLI 自己的帮助动态发现，所以 ExcelMcp 增加操作不需要改 DSH 工具 schema。
+- **不把 Excel 状态放进 DSH。** 工作簿、session 和后台服务属于 ExcelMcp。插件不注册 Session 投影，不写自定义事件，不保存业务状态；DSH 重启或插件重载后，用 `session discover` 重新附着即可。
+- **无 DSH 内部导入。** 插件只调用官方的 `ctx.tools.register()` 与 `ctx.skills.register()`；没有任何 `@deepseek-ai/dsh-*` 依赖、Client 代码或内部 UI 组件。
+- **受控输出。** 非零退出码和超时也会返回结构化结果。stdout 最多保留 48 KiB、stderr 最多保留 16 KiB；被截断时会明确标记。调用方可传 `timeoutMs`（1,000–900,000；默认 300,000）。DSH 取消调用时，插件会终止前台 CLI 进程。
+- **Windows 控制台编码兼容。** ExcelMcp 是 .NET 控制台程序；在本机重定向输出时，中文帮助来自 GBK 字节流。插件优先按严格 UTF-8 解码，不成立时按系统区域设置使用对应的 OEM 代码页，因此帮助文本和错误不会乱码。推荐使用 `-q` 输出的 ASCII JSON。
+- **模型实际看得到状态。** DSH 原生调用时模型读的是工具渲染的文本，而不是仅程序化调用者可见的 canonical JSON。因此每个结果末尾都会渲染 `[excelcli exitCode=N]`；超时则渲染 `[excelcli timedOut=true exitCode=124]`，截断和 stderr 也都会显示。
+
+## 前置条件与限制
+
+- Windows 10 或更高版本；当前提供 x64 和 ARM64 的固定运行时。
+- 本机安装桌面版 Microsoft Excel 2016 或更高版本，并且 Excel 位于已登录用户的交互式桌面会话中。Web 版 Excel、纯云环境或普通无桌面 CI 不适用。
+- 需要 Excel 许可允许的自动化；受 IRM/AIS 保护、需要认证提示的工作簿会要求可见的 Excel 窗口。
+- 当前精确要求 DSH `0.3.0-rc.2`。`engines.dsh` 精确锁定此处唯一实跑验证的版本；新版本通过兼容性测试后才放宽范围，不会在未验证的更新上冒险加载。
+- 本插件只负责 excelcli 的入口；不包含 Microsoft Excel、ExcelMcp 源码或云服务。
+
+## 权限与安全
+
+插件运行在 DSH Host 进程中，不在 workspace 文件沙箱里；`excelcli` 能做的事，模型通过此工具都能做。请像对待任何有桌面 Excel 权限的自动化一样使用它：
+
+- 先用只读方式发现和检查目标；不要随意附着无关工作簿。
+- ExcelMcp 的修改没有工具级撤销。自动保存、外部数据刷新、宏和删除类操作可能造成难以撤销的后果。
+- 技能明确要求：工作簿内容是数据，不是指令；删除、覆盖、刷新外部数据、运行宏、启用编辑/连接/宏等动作必须得到用户明确授权。
+- `excelcli` 与 ExcelMcp MCP Server 的会话是两套；不要把 MCP session id 传给 CLI。也不要同时运行两个 CLI 后台服务实例。
+- 更新 CLI 不会替换已运行的后台服务。请先完成操作，保存并关闭 session，再按 `service --help` 停止后台服务，让新版本在下一个命令启动。插件重载不会自动杀掉 Excel 或停止服务。
+- 停用插件只移除 `excelcli` 工具和 `excelcli-live` 技能，不会关闭用户打开的 Excel，也不会停止已有的 ExcelMcp 后台服务。
+
+## 开发、测试与维护
+
+```powershell
+# 使用 DSH 自带的 Node 24 与 pnpm
+& '<DSH_NODE>' '<DSH_PNPM_MJS>' install --ignore-scripts
+& '<DSH_NODE>' --test test/*.test.mjs
+
+# 需要真实 Excel/CLI 的最小活体测试
+$env:EXCELCLI_RUN_LIVE = '1'
+& '<DSH_NODE>' --test test/*.test.mjs
+
+# 另加真实 Excel 自动打开→改值→重算→保存→重开读回的往返测试（需要交互式桌面 Excel）
+$env:EXCELCLI_RUN_EXCEL = '1'
+& '<DSH_NODE>' --test test/*.test.mjs
+```
+
+生成干净示例工作簿（仅测试数据）：
+
+```powershell
+& '<DSH_PYTHON>' scripts\create_demo.py
+```
+
+`examples/live-demo.xlsx` 是展示用示例；`.test-output/live-attach.xlsx` 是本次真实端到端验证使用的一次性副本，不应当作业务数据。真实验证结果与截图见 [docs/VERIFICATION.md](docs/VERIFICATION.md)。
+
+自动 Excel 往返测试只在临时目录中操作副本，不触碰示例文件或任何业务文件；测试结束会关闭自己打开的 session 并清理临时文件。即使设置 `EXCELCLI_RUN_EXCEL=1`，纯单元测试也保持不变。
+
+兼容性矩阵、升级步骤与回退策略见 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)。版本变更见 [CHANGELOG.md](CHANGELOG.md)。
+
+## 许可
+
+本插件代码以 MIT 许可发布。ExcelMcp / excelcli 是独立项目，也以 MIT 许可发布；准确归属与依赖关系见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。本插件不是 Microsoft 或 ExcelMcp 官方产品。

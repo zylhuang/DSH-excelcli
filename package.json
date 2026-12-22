@@ -1,0 +1,74 @@
+{
+  "name": "dsh-excelcli",
+  "version": "1.0.0",
+  "description": "Run ExcelMcp's excelcli against live desktop Excel workbooks from DeepSeek Harness.",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "excel",
+    "excelcli",
+    "excelmcp",
+    "windows"
+  ],
+  "homepage": "https://github.com/zylhuang/dsh-excelcli#readme",
+  "bugs": {
+    "url": "https://github.com/zylhuang/dsh-excelcli/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zylhuang/dsh-excelcli.git"
+  },
+  "author": "Webber Zhou (zylhuang)",
+  "license": "MIT",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "icon": "./icon.svg",
+  "files": [
+    "index.js",
+    "src",
+    "skills",
+    "locale",
+    "docs",
+    "scripts",
+    "examples",
+    "test",
+    "cordis.patch.yml",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "icon.svg"
+  ],
+  "engines": {
+    "node": ">=24.22.3",
+    "dsh": "0.3.0-rc.2"
+  },
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "platforms": [
+        "win32"
+      ],
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "~3.20.0",
+    "@sbroenne/excelcli": "2.6.13"
+  },
+  "scripts": {
+    "test": "node --test",
+    "test:live": "node --test test/live.test.mjs"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

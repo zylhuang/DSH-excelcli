@@ -1,0 +1,80 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: ~3.20.0
+        version: 3.20.1
+      '@sbroenne/excelcli':
+        specifier: 2.6.13
+        version: 2.6.13
+
+packages:
+
+  '@deepseek-ai/cosmokit@1.10.1':
+    resolution: {integrity: sha512-Bt+qKeTm3T+07KAgycJ4CovtSOBeb3XVxqDGa6tKj/UR7qaw2qFeXvGEzdfziQ2pBNSEO21myoREMI6Yy4XyxA==}
+
+  '@deepseek-ai/schemastery@3.20.1':
+    resolution: {integrity: sha512-VO/7ZNkNYFUgyZu/ncJBvBmSI6K9WIdUbPByaFxHHANPS+89XTOYBNffU3MWJv6V9ZT0LfmaQDHzW8G8zrxZOQ==}
+
+  '@sbroenne/excelcli-win32-arm64@2.6.13':
+    resolution: {integrity: sha512-guid41jXXqWDYMsxbFggZDPVjZ9uPpTK3tbScuRQX+i8USjvE612O8FsuF7De1B0YiF3Ejr91poSxp/mmjIaag==}
+    cpu: [arm64]
+    os: [win32]
+
+  '@sbroenne/excelcli-win32-x64@2.6.13':
+    resolution: {integrity: sha512-Au99FxtLgUYFV6sHUeG9qr9M9brxVmQDPBmZqXz3To3Z/V/xtBXqHGzlUdzWcOL/dM8c1s0fUkioHBzr07HJ1A==}
+    cpu: [x64]
+    os: [win32]
+
+  '@sbroenne/excelcli@2.6.13':
+    resolution: {integrity: sha512-OdecH2HSQOG0lv+2H7LkrF0qYzXqEMUylsQFh3xZi6l43CPQthsHfGkPbPknG92Xao0acOvyr3sQpj8SoHDzww==}
+    engines: {node: '>=18'}
+    hasBin: true
+
+  '@standard-schema/spec@1.1.0':
+    resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
+
+  foreground-child@4.0.3:
+    resolution: {integrity: sha512-yeXZaNbCBGaT9giTpLPBdtedzjwhlJBUoL/R4BVQU5mn0TQXOHwVIl1Q2DMuBIdNno4ktA1abZ7dQFVxD6uHxw==}
+    engines: {node: '>=16'}
+
+  signal-exit@4.1.0:
+    resolution: {integrity: sha512-bzyZ1e88w9O1iNJbKnOlvYTrWPDl46O1bG0D3XInv+9tkPrxrN8jUUTiFlDkkmKWgn1M6CfIA13SuGqOa9Korw==}
+    engines: {node: '>=14'}
+
+snapshots:
+
+  '@deepseek-ai/cosmokit@1.10.1': {}
+
+  '@deepseek-ai/schemastery@3.20.1':
+    dependencies:
+      '@deepseek-ai/cosmokit': 1.10.1
+      '@standard-schema/spec': 1.1.0
+
+  '@sbroenne/excelcli-win32-arm64@2.6.13':
+    optional: true
+
+  '@sbroenne/excelcli-win32-x64@2.6.13':
+    optional: true
+
+  '@sbroenne/excelcli@2.6.13':
+    dependencies:
+      foreground-child: 4.0.3
+    optionalDependencies:
+      '@sbroenne/excelcli-win32-arm64': 2.6.13
+      '@sbroenne/excelcli-win32-x64': 2.6.13
+
+  '@standard-schema/spec@1.1.0': {}
+
+  foreground-child@4.0.3:
+    dependencies:
+      signal-exit: 4.1.0
+
+  signal-exit@4.1.0: {}

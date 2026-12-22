@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Excel CLI for live workbooks",
+    "description": "Run ExcelMcp's excelcli against desktop Microsoft Excel on this Windows PC. Adds one local excelcli tool and the on-demand excelcli-live skill for discovering and attaching to workbooks that are already open, reading and editing cells and formulas, recalculating, refreshing data, and saving when authorized. Ask the agent to edit the workbook you have open in Excel, for example \"Change the travel amount in my open budget workbook to 1200, check the formulas, then save it.\" Requires Windows and desktop Excel 2016 or later in the signed-in desktop session. Excel applies changes directly and there is no tool-level undo; AutoSave and external refreshes can persist changes. Disabling the plugin removes the tool and skill but leaves ExcelMcp sessions and workbooks untouched."
+  }
+}
