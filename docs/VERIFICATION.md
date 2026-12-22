@@ -77,6 +77,14 @@ $env:EXCELCLI_RUN_LIVE = '1'
 - 覆盖参数文档修正为 `--overwrite-policy allow`，预览指引补充必需的 `--sheet-name`；
 - README 顶部加入英文快捷使用说明，英文 locale 描述给出明确调用示例；澄清 `@deepseek-ai/schemastery` 是可选配置所用的通用 schema 库，不是 DSH 运行时插件依赖。
 
+## GitHub 发布与安装验证（2026-12-22）
+
+- 公开仓库：<https://github.com/zylhuang/dsh-excelcli>，默认分支 `main`，MIT 许可。
+- 初始提交：`fabbeacb726f2361df00cdfd3fa019dd90bf952e`（`feat: initial dsh-excelcli plugin`）；附注标签 `v1.0.0` 指向同一提交。
+- GitHub API 确认仓库为公开、默认分支 main，main 与 `v1.0.0` 均已推送。
+- 从 GitHub 安装验证：在干净临时项目中执行 `pnpm add github:zylhuang/dsh-excelcli#v1.0.0 --ignore-scripts`，成功安装 `dsh-excelcli@1.0.0` 及其依赖；在已安装目录运行 `test/adapter.test.mjs`，4/4 通过；临时目录随后清理。
+- 当前 Desktop profile 的插件依赖在迁移后为 `link:C:/Users/webber/webber/我的资料库/DEV/dsh-excelcli`，运行时工具 `excelcli` 与技能 `excelcli-live` 均恢复可用。
+
 ## 未能视觉验证的部分
 
 桌面控制工具两次在枚举 DeepSeek Harness Desktop 窗口时超时，因此**没有取得插件详情页的渲染截图**，不能声称已在运行中的 DSH 页面目视确认插件图标、中文/英文 locale 的实际排版与详情页布局。已核验的是：安装结果与运行态注册、中英文 locale JSON 及 `meta.title`/`meta.description` 字段、`icon.svg` 资源的文件名/格式/声明路径和大小（远低于 256 KiB 限制）。元数据没有声明 `meta.detail`，所以详情页预期回退到包 README；README 存在且可读。插件的 Host 功能、工具、技能和真实 Excel 编辑/保存均已实际操作验证。
