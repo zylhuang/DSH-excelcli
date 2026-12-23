@@ -1,4 +1,4 @@
-# dsh-excelcli
+# DSH-excelcli
 
 把 [ExcelMcp](https://excelmcpserver.dev/) 的 `excelcli` 变成 DeepSeek Harness（DSH）里的实时桌面 Excel 能力。它不是文件解析器，而是驱动你电脑上真正运行的 Microsoft Excel，因此可以附着到已经打开的工作簿、修改单元格和公式、让 Excel 自己重算，并在需要时保存。
 
