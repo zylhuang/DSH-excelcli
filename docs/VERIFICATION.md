@@ -23,6 +23,10 @@
 - **串行队列**：新增 `src/tool-queue.js`，无 `setInterval`/定时器；`excelcli`、`excelcli_batch` 与 `excelcli_service` 的 `recover/stop` 在同一 Host 进程中串行执行，`status` 只读不排队。单测验证并发最多为 1、按调用顺序执行、第一项失败不会阻塞后续项。队列在其它工具开始前检查 AbortSignal，避免已取消的排队任务触发无意义的 worker 回收。
 - **给 Agent 的说明**：`skills/excelcli-live/SKILL.md` 开头新增 “Recommended fast path (read this first)”，明确要求 session 只建一次并复用、一次读写一个区域/2D 数组、公式/格式批量设置、已知独立操作优先 `excelcli_batch`（带最终小范围读回）、不要并发调用、状态只在异常时查询、离线新文件继续走 office/openpyxl。README、工具 description、兼容性文档同步更新。
 - **自动化测试**：完整套件（含真实 Excel 往返、实时 `excelcli --version/JSON`、35 个 v1.1.0 生命周期测试以及新增 batch/queue 测试）**45 / 45 通过**。
+- **真实 DSH 安装后的 v1.2.0 验证**：从 `github:zylhuang/DSH-excelcli#v1.2.0`（commit `610692e`）安装并激活；升级前移除旧 1.1.0 时其 disposer 自动触发 `reason=dsh-dispose`、`ok=true` 停止旧 ExcelMcp。安装后工具目录出现 `excelcli_batch`，安装副本的 `excelcli-live/SKILL.md` 确认包含 “Recommended fast path (read this first)”。
+  - 对新建的 `.test-output/v120-e2e.xlsx` 副本，在一次真实 `excelcli_batch` 调用中传 `sessionId` + 3 条命令：`range.set-values E2=93 (allow)`、`range.get-values E2:F2`、`session.save`。返回 `Batch succeeded: 3/3 commands in one excelcli call.`，摘要行 `ok:true,total:3,succeeded:3,failed:0,missing:0`；读回 `data.values=[[93,1116]]`、`saved=true`；每条命令 durationMs 约 275/104/466，整批只付出一次工具/CLI 启动，输出无上游 progress noise。
+  - 随后同一 session 的真实失败 batch（`range.get-values` 后接无效 `no.such-command`）返回 `Batch finished with issues: 1/2 succeeded, 1 failed, 0 missing. ... not transactional`，保留第 0 条数据与第 1 条 `InvalidInput` 详情并附带 stderr；测试 session 随后保存关闭。
+  - 在同一个回复中并发发起两个真实 `excelcli -q session list` 调用，均成功返回；队列代码按模块测试保证同一进程串行，两个调用期间 service 保持运行。
 
 ## 主动服务管理与 DSH 退出清理验证（1.1.0，2026-12-25）
 
