@@ -24,7 +24,13 @@
   - 新 `inspectService` 对运行中的 service/worker 返回 `healthy`（PID 14588/15048，CPU 采样低，controller alive，关联 Excel PID 8432）。
   - 新 `stopService` 对实际 ExcelMcp 执行官方 `excelcli service stop`：`graceful.success=true, forced=[]`，之后 `excelcli.exe` 进程数 0；`EXCEL.EXE` PID 8432 仍存在且 `Responding=True`。下一次 `session discover` 正常重新拉起 service。
   - 新 `recoverService(force=true)` 对运行中的健康实例做验证：先结束 worker PID 15256 再结束 service PID 2300，只读 discover 返回 2 个工作簿及预期的“上次结果未确认”警告；新实例为 service PID 17640、worker PID 16024，`after.verdict=healthy`，Excel PID 8432 仍在运行。此过程未重放任何业务编辑。
-  - 通过真实 `index.js` 的 `apply(ctx)` 注册的 Cordis disposer：调用 disposer 前有 2 个 `excelcli.exe` 进程，调用后为 0，Excel 仍有 1 个进程。说明正常 DSH 卸载/退出路径会调用同一安全停止逻辑（未实际退出当前 DSH 进行破坏性验证）。
+  - 通过真实 `index.js` 的 `apply(ctx)` 注册的 Cordis disposer：单测 fake ctx 中调用 disposer 前有 2 个 `excelcli.exe` 进程，调用后为 0，Excel 仍有 1 个进程。
+- **从 GitHub Release 实际安装并走真实 DSH 工具路径**：将 Desktop profile 旧安装替换为 `github:zylhuang/DSH-excelcli#v1.1.0`（提交 `ba1679402758e3ac2e1e607e5bff578a74fdb8af`，GitHub Release 资产 `dsh-excelcli-1.1.0.tgz`），`plugin_manager` 返回 `applied, version=1.1.0`；运行中工具目录出现 `excelcli_service`（action enum status/recover/stop），技能 `excelcli-live` 恢复。
+  - `excelcli_service status` 在服务关闭时返回 `stopped`；`excelcli -q session discover` 启动后返回 `healthy`（service PID 11868 / worker PID 12536，controller alive，Excel PID 8432）。
+  - 通过真实 DSH 工具调用 `excelcli_service recover force=true`：只结束 worker PID 12536 与 service PID 11868，只读 discover 拉起新 service PID 2924 / worker PID 17704，返回 healthy；Excel 未关闭。
+  - 通过真实 DSH 工具对一次性副本 `.test-output/v110-e2e.xlsx` 执行：读取 `Sales!E2:F2=[88,1056]` → 写 `E2=95` → 读回 `[95,1140]` → 保存关闭；随后真实调用 `excelcli_service stop` 返回 `ok=true, graceful.success=true, forced=[], verdict=stopped`，`Get-Process excelcli` 数量为 0，而 `EXCEL.EXE` PID 8432 仍为 `Responding=True`。
+  - 通过真实 DSH `excelcli` 工具把只读 `session discover` 的 timeoutMs 设为 1000：返回原 `timedOut=true, exitCode=124`，stderr 同时显示自动回收 service PID 12632 并拉起新 service PID 15052 / worker PID 13948；紧接着 `status` 为 healthy，Excel 仍响应，原命令没有自动重放。
+  - 在真实运行中的 DSH 里禁用 `dsh-excelcli` bundle：Cordis 卸载调用 disposer，`lifecycle-log.jsonl` 最后一条为 `action=stop, reason=dsh-dispose, ok=true, graceful.success=true, forced_count=0, after=stopped`，当时 2 个 ExcelMcp 进程降为 0、Excel PID 8432 仍响应；重新启用返回 `applied`，`excelcli_service status` 再次可用且报告 stopped。未退出当前 DSH 本身（那会中断本会话），但已实际走过同一插件卸载路径。
 - **自动化测试**：`node --test test/*.test.mjs` 在实时 Excel 环境下 **35 / 35 通过**。新增 `test/service-manager.test.mjs` 覆盖：只选中本 exe 的 service/worker、孤儿/疑似卡死/无响应判定、健康时 no-op、force 恢复、worker 先于 service、恢复失败不重启、`service stop` 正常路径与超时后的强制兜底、超时后仅恢复不重放、取消后恢复并保留 AbortError、恢复失败仍返回原超时与警告。适配测试验证两个工具和 `ctx.effect` disposer 注册。
 - **限制**：`suspected-stuck` 是采样到 worker CPU ≥70% 的信号，不等同于内部堆栈级根因；无法强制拦截 DSH 崩溃/被强杀时的清理，只能依靠正常 Cordis 生命周期释放。上游 ExcelMcp 若发布修复版，可在保持服务管理接口的前提下更新固定依赖。
 
