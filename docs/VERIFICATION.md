@@ -14,6 +14,16 @@
 - **自动化测试**：在 rc.4 运行时上以 `EXCELCLI_RUN_LIVE=1 EXCELCLI_RUN_EXCEL=1` 运行 `test/*.test.mjs`，**17 / 17 通过**（含适配、超时、取消、编码、新增的无 `engines.dsh` 版本闸门回归测试，以及真实 Excel 打开-编辑-重算-保存往返）。
 - **已知取舍**：不再有版本闸门，所以未来若 DSH 破坏这些公开扩展点，需要升级插件适配；当前 rc.4 实际运行与工具/技能调用均通过。验证只覆盖 rc.2 与 rc.4 等已测版本，不能保证未测试版本也必然兼容。
 
+## 批量工具与 Agent 效率优化验证（1.2.0，2026-12-25）
+
+- **仍是同一个 `dsh-excelcli` 插件**：仅升级现有仓库/包到 `1.2.0`，没有新增独立插件或包。插件现在在同一进程内注册三个工具：`excelcli`、`excelcli_batch`、`excelcli_service`，并更新同一个 `excelcli-live` 技能。
+- **`excelcli_batch`**：输入校验 1–500 条上游 batch 对象（只接受 `command` / `args` / `sessionId` 字段），自动生成临时 JSON、调用一次 `excelcli batch --input <file>`，无论成功/异常都清理临时目录；成功时只保留每条结果的关键字段，省略上游 stderr 进度输出。支持顶层 `sessionId`、`stopOnError`（默认 true）与整批 `timeoutMs`。响应固定上限 96 KiB，大数据时保留条目索引/状态并报告 `dataOmittedBytes` 与重读提示。
+- **结果安全语义**：失败/超时摘要显示 `succeeded/failed/missing` 和 stderr，明确提示 batch 非事务且可能已部分生效；超时沿用 1.1.0 的自动回收并声明不重放 batch。仅确定且独立的工作放同一批；依赖中间读取结果的探索步骤继续用单条 `excelcli`。
+- **真实 Excel 批量验证（插件 DEV 模块）**：复制 `examples/live-demo.xlsx` 到 `.test-output/batch-live.xlsx`，打开后在一个 `runBatch` 调用中执行 3 条命令：`range.set-values E2=93`、`range.get-values E2:F2`、`session.save`；返回 `Batch succeeded: 3/3 commands in one excelcli call.`，结果顺序与 index 一致，读回 `values=[[93,1116]]`（公式已重算），`saved=true`，临时目录随后已删除，测试工作簿保存关闭成功。单批内三条命令耗时约为 296ms / 97ms / 462ms（只在第一次命令有 CLI 启动固定成本）。
+- **串行队列**：新增 `src/tool-queue.js`，无 `setInterval`/定时器；`excelcli`、`excelcli_batch` 与 `excelcli_service` 的 `recover/stop` 在同一 Host 进程中串行执行，`status` 只读不排队。单测验证并发最多为 1、按调用顺序执行、第一项失败不会阻塞后续项。队列在其它工具开始前检查 AbortSignal，避免已取消的排队任务触发无意义的 worker 回收。
+- **给 Agent 的说明**：`skills/excelcli-live/SKILL.md` 开头新增 “Recommended fast path (read this first)”，明确要求 session 只建一次并复用、一次读写一个区域/2D 数组、公式/格式批量设置、已知独立操作优先 `excelcli_batch`（带最终小范围读回）、不要并发调用、状态只在异常时查询、离线新文件继续走 office/openpyxl。README、工具 description、兼容性文档同步更新。
+- **自动化测试**：完整套件（含真实 Excel 往返、实时 `excelcli --version/JSON`、35 个 v1.1.0 生命周期测试以及新增 batch/queue 测试）**45 / 45 通过**。
+
 ## 主动服务管理与 DSH 退出清理验证（1.1.0，2026-12-25）
 
 - **故障复盘**：2026-12-25 09:47 左右首次出现 `excelcli` 命令 30 秒超时，而 Excel 保持 `Responding=True`；根因是 ExcelMcp 的旧 service/worker 残留，worker 高 CPU 空转。运营商记录显示 09:49 重启服务后 worker 恢复低 CPU，但 14:04 再次复现：旧 worker PID `14372` 累计 CPU 约 13,245 秒（3 秒内增加 2.72 秒），其父 controller PID `7336` 已退出，新 daemon PID `9064` 无法接管它；同一时间 Excel PID `8432` 正常响应且两个工作簿 `saved=true`。这是 ExcelMcp 2.6.13 的后台进程生命周期缺陷，不是工作簿或 Excel 卡死；npm 当前 `latest` 仍是 2.6.13。

@@ -22,6 +22,8 @@ import {
   serviceStatusSummary,
   stopService,
 } from './src/service-manager.js'
+import { MAX_BATCH_COMMANDS, runBatch, validateBatchArgs } from './src/batch.js'
+import { serialQueue } from './src/tool-queue.js'
 
 export const name = 'dsh-excelcli'
 export const inject = ['tools', 'skills']
@@ -36,6 +38,7 @@ export const Config = z.object({
 })
 
 const TOOL_NAME = 'excelcli'
+const BATCH_TOOL_NAME = 'excelcli_batch'
 const SERVICE_TOOL_NAME = 'excelcli_service'
 const SKILL_NAME = 'excelcli-live'
 const SKILL_FILE = fileURLToPath(new URL('./skills/excelcli-live/SKILL.md', import.meta.url))
@@ -46,6 +49,7 @@ const TOOL_DESCRIPTION =
   'Pass an argv array, not a shell string. Use the excelcli-live skill for workbook work; start with ["--help"] ' +
   'or a command help action to discover current syntax. Returns exitCode, bounded stdout/stderr, and timeout status. ' +
   'After a timeout or cancellation it attempts one bounded recovery of ExcelMcp’s background service and never replays the operation. ' +
+  'For multiple independent operations, prefer excelcli_batch to pay CLI startup once. ' +
   'Use excelcli_service for explicit status, recover, or stop of the ExcelMcp background service. ' +
   'Requires desktop Excel 2016 or later in this Windows desktop session. Changes are applied by Excel and have no tool-level undo.'
 
@@ -63,6 +67,20 @@ const SERVICE_TOOL_DESCRIPTION =
   'action=recover safely reclaims an orphaned, unresponsive, or high-CPU suspected-stuck ExcelMcp service/worker and starts a fresh controller via read-only workbook discovery; it never closes Excel or replays a prior command. ' +
   'action=stop asks ExcelMcp to stop normally and falls back to force-stopping only ExcelMcp processes if needed; Excel stays open. ' +
   'force=true on recover restarts even a seemingly healthy ExcelMcp service.'
+
+const BATCH_TOOL_DESCRIPTION =
+  `Use excelcli_batch to run several independent ExcelMcp commands in ONE excelcli process (1–${MAX_BATCH_COMMANDS} commands). ` +
+  'Prefer excelcli_batch over repeated excelcli calls for batches of known range writes/formulas/formatting and a final readback: one tool round trip, one CLI startup, and the plugin rejects concurrent Excel work. ' +
+  'Input commands are upstream batch objects {"command":"group.action","args":{...}}, with camelCase batch argument names. Supply sessionId once at top level unless individual commands override it. ' +
+  'stopOnError defaults true. A batch is not transactional: a failed or timed-out batch may have partially changed the workbook; results explicitly report every returned command and errors. ' +
+  'Successful command data is preserved; response is bounded (large data is omitted with a notice) so read only the ranges you need. ' +
+  'Do not use a batch for exploratory steps whose later commands depend on an earlier read result; use separate excelcli calls for those. Automatic recovery on timeout never replays the batch.'
+
+function abortedError() {
+  const error = new Error('excelcli call was aborted')
+  error.name = 'AbortError'
+  return error
+}
 
 function readSkill() {
   const raw = readFileSync(SKILL_FILE, 'utf8')
@@ -146,11 +164,78 @@ export const TOOL_DEFINITION = {
   async execute(rawArgs, exec) {
     const args = validateToolArgs(rawArgs)
     const config = this ?? {}
-    return runWithRecovery(args.args, {
-      timeoutMs: args.timeoutMs,
-      signal: exec.signal,
-      autoRecover: config.autoRecover !== false,
-      ...(config.cliPath === undefined ? {} : { cliPath: config.cliPath }),
+    return serialQueue(async () => {
+      if (exec?.signal?.aborted) throw abortedError()
+      return runWithRecovery(args.args, {
+        timeoutMs: args.timeoutMs,
+        signal: exec.signal,
+        autoRecover: config.autoRecover !== false,
+        ...(config.cliPath === undefined ? {} : { cliPath: config.cliPath }),
+      })
+    })
+  },
+}
+
+export const BATCH_TOOL_DEFINITION = {
+  name: BATCH_TOOL_NAME,
+  description: BATCH_TOOL_DESCRIPTION,
+  parameters: {
+    type: 'object',
+    properties: {
+      commands: {
+        type: 'array',
+        minItems: 1,
+        maxItems: MAX_BATCH_COMMANDS,
+        description: 'Upstream excelcli batch entries, for example {"command":"range.set-values","args":{"sheetName":"Sheet1","rangeAddress":"A1:B2","values":[[1,2],[3,4]]}}. Batch arg names are camelCase (sheetName, rangeAddress, values).',
+        items: {
+          type: 'object',
+          properties: {
+            command: { type: 'string' },
+            args: { type: 'object' },
+            sessionId: { type: 'string' },
+          },
+          required: ['command'],
+        },
+      },
+      sessionId: {
+        type: 'string',
+        description: 'Optional default sessionId for every command, passed once as batch --session. Individual entries may override it.',
+      },
+      stopOnError: {
+        type: 'boolean',
+        description: 'Stop after the first failing command. Default true. When false, later commands still run; the batch is never a transaction.',
+      },
+      timeoutMs: {
+        type: 'integer',
+        description: `Timeout for the whole batch in milliseconds (${MIN_TIMEOUT_MS}–${MAX_TIMEOUT_MS}; default ${DEFAULT_TIMEOUT_MS}). On timeout the original batch is never replayed; affected ranges may be partially changed.`,
+      },
+    },
+    required: ['commands'],
+    additionalProperties: false,
+  },
+  output: {
+    schema: {
+      type: 'object',
+      properties: {
+        text: { type: 'string' },
+      },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    render: (_args, value) => [{ type: 'text', text: String(value.text ?? '') }],
+  },
+  async execute(rawArgs, exec) {
+    const args = validateBatchArgs(rawArgs)
+    const config = this ?? {}
+    return serialQueue(async () => {
+      if (exec?.signal?.aborted) throw abortedError()
+      const text = await runBatch(args, {
+        timeoutMs: args.timeoutMs,
+        signal: exec?.signal,
+        autoRecover: config.autoRecover !== false,
+        ...(config.cliPath === undefined ? {} : { cliPath: config.cliPath }),
+      })
+      return { text }
     })
   },
 }
@@ -204,7 +289,7 @@ export const SERVICE_TOOL_DEFINITION = {
     },
     render: (_args, value) => [{ type: 'text', text: String(value.text ?? '') }],
   },
-  async execute(rawArgs, _exec) {
+  async execute(rawArgs, exec) {
     const args = validateServiceArgs(rawArgs)
     const config = this ?? {}
     const executable = resolveExecutable(config).executable
@@ -212,12 +297,15 @@ export const SERVICE_TOOL_DEFINITION = {
       const state = await inspectService({ executable, env: process.env })
       return { text: serviceText(state) }
     }
-    if (args.action === 'stop') {
-      const report = await stopService({ executable, env: process.env, reason: 'dsh-command' })
+    return serialQueue(async () => {
+      if (exec?.signal?.aborted) throw abortedError()
+      if (args.action === 'stop') {
+        const report = await stopService({ executable, env: process.env, reason: 'dsh-command' })
+        return { text: serviceText(report) }
+      }
+      const report = await recoverService({ executable, env: process.env, force: args.force, reason: 'dsh-command' })
       return { text: serviceText(report) }
-    }
-    const report = await recoverService({ executable, env: process.env, force: args.force, reason: 'dsh-command' })
-    return { text: serviceText(report) }
+    })
   },
 }
 
@@ -245,6 +333,11 @@ export function apply(ctx, config = {}, deps = {}) {
         ...TOOL_DEFINITION.parameters.properties,
       },
     },
+  })
+
+  ctx.tools.register({
+    ...BATCH_TOOL_DEFINITION,
+    execute: (rawArgs, exec) => BATCH_TOOL_DEFINITION.execute.call(config, rawArgs, exec),
   })
 
   ctx.tools.register({

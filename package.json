@@ -1,7 +1,7 @@
 {
   "name": "dsh-excelcli",
-  "version": "1.1.0",
-  "description": "Run ExcelMcp's excelcli against live desktop Excel workbooks from DeepSeek Harness, with on-demand service lifecycle management.",
+  "version": "1.2.0",
+  "description": "Run ExcelMcp's excelcli against live desktop Excel workbooks from DeepSeek Harness, with one-call batching and on-demand service lifecycle management.",
   "keywords": [
     "deepseek-harness",
     "dsh",

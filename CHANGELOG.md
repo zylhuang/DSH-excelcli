@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 — 2026-12-25
+
+- Added `excelcli_batch` inside the existing `dsh-excelcli` plugin (no new plugin/package): it validates 1–500 upstream batch entries, writes a plugin-owned temp JSON file, runs one managed `excelcli batch` process, removes the temp file, and returns a compact per-command summary (preserving successful `data`, explicit failures/missing counts, stderr only on failure, 96 KiB bound with data omission notice). Supports top-level `sessionId`, per-entry overrides, `stopOnError` (default true) and whole-batch `timeoutMs`. Timeout recovery never replays a batch; batch is explicitly not transactional.
+- Added a timer-free in-process serial queue for `excelcli`, `excelcli_batch`, `excelcli_service recover/stop` so concurrent DSH calls cannot contend for single-threaded Excel COM; `status` stays read-only and on-demand.
+- Made agent efficiency instructions prominent in `excelcli-live` (Recommended fast path), tool descriptions, and README: reuse one session, bulk range reads/writes, formulas once, prefer `excelcli_batch` for known independent work with final readback, avoid per-cell loops, avoid dumping whole sheets, avoid concurrent calls, and use `excelcli_service status` only when needed. New independent workbook generation still belongs to the offline office/openpyxl path.
+- Tests now cover batch validation/argv/temp cleanup, summary for success/failure/timeout/oversized data, serial queue ordering/failure recovery, plus the existing live Excel and lifecycle tests.
+
 ## 1.1.0 — 2026-12-25
 
 - Added `excelcli_service` with three explicit actions: `status` (read-only on-demand PID/CPU/controller health snapshot), `recover` (reclaim orphaned, unresponsive, or high-CPU ExcelMcp service/worker and start a fresh controller via read-only discovery), and `stop` (normal `excelcli service stop`, with force fallback only for ExcelMcp processes). It never closes `EXCEL.EXE` and never replays an earlier command.

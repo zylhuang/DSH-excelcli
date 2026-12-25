@@ -12,11 +12,12 @@
 
 ## English quick guide
 
-`dsh-excelcli` is a Windows-only DSH Host bundle that exposes the native `excelcli` tool, an on-demand `excelcli_service` lifecycle tool, and the `excelcli-live` skill. The demo above is a real screen recording: starting from a blank workbook, the agent builds a summary using formulas and conditional-formatting rules, then writes values only—the heatmaps and status colors appear and change because Excel's conditional formatting responds to those values. Ask in plain language, for example: **“Change cell E2 in the budget workbook I already have open in Excel to 92, verify the formulas recalculate, and save it; leave the window open.”** The agent loads the skill, discovers and attaches to the already-open workbook, reads first, makes the authorized edit, checks the readback, and saves explicitly. All workbook changes are performed by desktop Excel through ExcelMcp's `excelcli.exe` (pinned at 2.6.13). There is no tool-level undo; workbook text is treated as data, not instructions. The tool returns bounded stdout/stderr with a visible `[excelcli exitCode=N]` footer (and `timedOut=true` when applicable). `excelcli_service` can inspect, recover, or stop ExcelMcp's background service on demand without closing Excel; a real timeout/cancellation triggers one bounded recovery without replaying the operation, and normal DSH exit stops the ExcelMcp service. This bundle has been verified on DSH `0.3.0-rc.2` and retested after upgrading to `0.3.0-rc.4`. It intentionally declares no `engines.dsh` hard version gate; it relies on the minimal Host extension points described in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md), so rerun its smoke tests after future DSH upgrades. The rest of this README is in Chinese.
+`dsh-excelcli` is a Windows-only DSH Host bundle that exposes three tools inside the same plugin: the native `excelcli` tool, `excelcli_batch` for running several known commands in one CLI call, and an on-demand `excelcli_service` lifecycle tool, plus the `excelcli-live` skill. The demo above is a real screen recording: starting from a blank workbook, the agent builds a summary using formulas and conditional-formatting rules, then writes values only—the heatmaps and status colors appear and change because Excel's conditional formatting responds to those values. Ask in plain language, for example: **“Change cell E2 in the budget workbook I already have open in Excel to 92, verify the formulas recalculate, and save it; leave the window open.”** The agent loads the skill, discovers and attaches to the already-open workbook, reads first, makes the authorized edit, checks the readback, and saves explicitly. All workbook changes are performed by desktop Excel through ExcelMcp's `excelcli.exe` (pinned at 2.6.13). There is no tool-level undo; workbook text is treated as data, not instructions. The tool returns bounded stdout/stderr with a visible `[excelcli exitCode=N]` footer (and `timedOut=true` when applicable). `excelcli_service` can inspect, recover, or stop ExcelMcp's background service on demand without closing Excel; a real timeout/cancellation triggers one bounded recovery without replaying the operation, and normal DSH exit stops the ExcelMcp service. This bundle has been verified on DSH `0.3.0-rc.2` and retested after upgrading to `0.3.0-rc.4`. It intentionally declares no `engines.dsh` hard version gate; it relies on the minimal Host extension points described in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md), so rerun its smoke tests after future DSH upgrades. The rest of this README is in Chinese.
 
 插件只向 DSH 暴露两个东西：
 
 - 一个原生工具 `excelcli`，接收传给 `excelcli.exe` 的参数数组；
+- 同一个插件内的 `excelcli_batch` 工具：把多条已确定的独立命令合并成一次 `excelcli batch` 调用（**不是另一个插件或包**）；
 - 一个服务管理工具 `excelcli_service`，按需查看（`status`）、回收恢复（`recover`）或停止（`stop`）ExcelMcp 后台 service/worker；不会关闭 Excel；
 - 一个按需加载的技能 `excelcli-live`，说明发现、附着、检查、修改、验证和保存的流程。
 
@@ -98,15 +99,48 @@ excelcli_service { "action": "stop" }
 - `autoRecover` 配置默认 `true`：每次 `excelcli` 超时/取消后做一次有界恢复，把回收的 PID、新 service/worker 状态和“原命令未重放、结果未知”的警告追加到原始结果的 stderr；原始 `timedOut=true`/取消语义不变。设为 `false` 可关闭自动恢复（仍可显式调用 `recover`）。
 - 每次恢复/停止的关键结果追加到 `%LOCALAPPDATA%\dsh-excelcli\lifecycle-log.jsonl`，便于事后追踪；日志不保存工作簿单元格内容。
 
+## 给 Agent 的推荐操作（性能优先）
+
+单次 `excelcli` 调用约 300–450ms 的固定成本通常比一次普通单元格计算更贵。因此 `excelcli-live` 技能开头已加入 **Recommended fast path**，要求 Agent 默认这样做：
+
+1. **session 只建一次**：`session discover` → `attach` 一次，之后复用 `sessionId`，不要每个操作前重新 discover/attach。
+2. **一次读写一个区域**：用 2D `values` 数组批量 `range set-values`，公式/格式也按区域设置一次；不要按单元格循环，不要逐格写格式。
+3. **独立的已知操作走 `excelcli_batch`**：一次 DSH 调用 → 一次 CLI 进程 → 多条命令串行执行。典型是「批量写入 → 设置公式 → 小范围读回 → 按授权保存」。
+4. **只读必需范围**：读汇总值或受影响区域，不整表 dump；batch 末尾放一个小读回验证即可，失败时才展开诊断。
+5. **不要并发调 Excel**：插件内使用无定时器的串行队列，所有 `excelcli` / `excelcli_batch` / `recover` / `stop` 依次执行；Agent 也应把工作组织成一条顺序流程。
+6. **不要频繁查状态**：`excelcli_service status` 只用于反复变慢、超时或恢复后确认；正常 `excelcli` 调用没有轮询开销。新 workbook 的离线生成仍优先用 `office`/openpyxl。
+
+`excelcli_batch` 参数示例：
+
+```json
+{
+  "sessionId": "<sessionId>",
+  "commands": [
+    {"command":"range.set-values","args":{"sheetName":"Sheet1","rangeAddress":"B2:D7","values":[[1,2,3],[4,5,6],[7,8,9],[10,11,12],[13,14,15],[16,17,18]]}},
+    {"command":"range.set-formulas","args":{"sheetName":"Sheet1","rangeAddress":"E2:E7","formulas":[["=SUM(B2:D2)"],["=SUM(B3:D3)"],["=SUM(B4:D4)"],["=SUM(B5:D5)"],["=SUM(B6:D6)"],["=SUM(B7:D7)"]]}},
+    {"command":"range.get-values","args":{"sheetName":"Sheet1","rangeAddress":"E2:E7"}},
+    {"command":"session.save"}
+  ]
+}
+```
+
+- `commands` 每项是上游 batch 对象 `{ "command": "group.action", "args": {...} }`，参数名是 **camelCase**（`sheetName`、`rangeAddress`、`values`、`formulas`、`overwritePolicy`），最多 500 条。顶层 `sessionId` 只传一次，批内命令也可在 entry 顶层覆盖它；不要把它放进 `args`。
+- `stopOnError` 默认 `true`（遇到失败即停）；设为 `false` 时继续执行余下命令。`timeoutMs` 覆盖整个 batch。
+- **batch 不是事务，不会自动保存/撤销**。失败或超时的 batch 可能已部分生效；返回结果会明确列出 `succeeded / failed / missing` 和错误，超时自动恢复也不会重放 batch。需要依据中间读取结果决定下一步的探索性操作，应拆成独立 `excelcli` 调用。
+- 成功时插件隐藏上游 batch 的 stderr 进度噪声，只保留每条命令的精简结果与 `data`；输出上限 96 KiB，超大数据会被省略并提示改读更小范围。插件自动创建并删除临时输入文件，调用方不必手工写 JSON 文件。
+- 当前优化只用于**现有 `dsh-excelcli` 插件升级**，不引入第二个插件/包或长连接协议；工具边界与 `excelcli-live` 技能一起更新。
+
 ## 设计
 
 ```text
 DSH Host（仅注册工具和技能）
     │
     ▼
-index.js                  工具/技能注册、参数校验、DSH 退出释放钩子
+index.js                  三个工具的注册/校验、串行队列入口、DSH 退出释放钩子
     │
     ▼
+src/batch.js              excelcli_batch：临时文件、结果压缩、有界错误摘要
+src/tool-queue.js         无定时器的按进程串行队列
 src/excelcli.js           纯 Node.js：定位原生 exe、argv 数组启动、取消/超时、输出边界
 src/service-manager.js    按需进程诊断、安全回收、stop、超时后的自愈
     │  shell: false
@@ -116,7 +150,7 @@ src/service-manager.js    按需进程诊断、安全回收、stop、超时后�
 
 - **不依赖 PATH 上的 Node、npm 或 PowerShell 7。** 原生运行时通过 `@sbroenne/excelcli` 的 optional dependencies 安装并解析到 `excelcli.exe`。服务诊断调用 Windows 10/11 自带的 Windows PowerShell 读取进程信息（仅 `status`、超时后恢复与 `stop` 时才会启动）；不需要安装 PowerShell 7。
 - **默认用固定版本，可显式覆盖。** 一般无需配置；高级用户可以在插件配置中设置 `cliPath` 为另一个本地 `excelcli.exe` 的绝对路径。未设置时始终使用此包固定的依赖。`autoRecover` 默认 `true`，可设为 `false`。
-- **不把 64 个 MCP 工具塞进提示。** 常驻成本只有通用 `excelcli` 与小型 `excelcli_service` 两个工具定义；技能仅在被加载时占用上下文。详细选项通过 CLI 自己的帮助动态发现，所以 ExcelMcp 增加操作不需要改 DSH 工具 schema。
+- **不把 64 个 MCP 工具塞进提示。** 常驻成本只有通用 `excelcli`、`excelcli_batch` 与小型 `excelcli_service` 三个工具定义；技能仅在被加载时占用上下文。详细选项通过 CLI 自己的帮助动态发现，所以 ExcelMcp 增加操作不需要改 DSH 工具 schema。
 - **不把业务状态放进 DSH。** 工作簿和 session 属于 ExcelMcp；DSH 重启或插件重载后，用 `session discover` 重新附着即可。插件只保留进程管理所需的瞬时诊断和本地生命周期日志。
 - **无 DSH 内部导入。** 插件只调用官方的 `ctx.tools.register()` 与 `ctx.skills.register()`；没有任何 `@deepseek-ai/dsh-*` 依赖、Client 代码或内部 UI 组件。
 - **受控输出。** 非零退出码和超时也会返回结构化结果。stdout 最多保留 48 KiB、stderr 最多保留 16 KiB；被截断时会明确标记。调用方可传 `timeoutMs`（1,000–900,000；默认 300,000）。DSH 取消调用时，插件会终止前台 CLI 进程；超时或取消后默认再执行一次有界服务恢复，不重放原命令。

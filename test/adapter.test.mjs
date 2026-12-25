@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { apply, inject, name, SERVICE_TOOL_DEFINITION, TOOL_DEFINITION } from '../index.js'
+import { apply, BATCH_TOOL_DEFINITION, inject, name, SERVICE_TOOL_DEFINITION, TOOL_DEFINITION } from '../index.js'
 
 function loadIntoFakeContext({ config = {}, deps = {} } = {}) {
   const registrations = { skills: [], tools: [] }
@@ -26,12 +26,14 @@ test('does not declare a hard DSH version gate', () => {
   assert.match(manifest.engines.node, /^>=/u)
 })
 
-test('registers excelcli, excelcli_service, and one on-demand skill', () => {
+test('registers excelcli, excelcli_batch, excelcli_service, and one on-demand skill', () => {
   const { tools, skills } = loadIntoFakeContext()
-  assert.equal(tools.length, 2)
+  assert.equal(tools.length, 3)
   const excelcli = tools.find(tool => tool.name === 'excelcli')
+  const batch = tools.find(tool => tool.name === 'excelcli_batch')
   const service = tools.find(tool => tool.name === 'excelcli_service')
   assert.ok(excelcli)
+  assert.ok(batch)
   assert.ok(service)
   assert.equal(excelcli.parameters.type, 'object')
   assert.deepEqual(excelcli.parameters.properties.args.type, 'array')
@@ -39,6 +41,14 @@ test('registers excelcli, excelcli_service, and one on-demand skill', () => {
   assert.deepEqual(excelcli.parameters.required, ['args'])
   assert.equal(excelcli.parameters.additionalProperties, false)
   assert.equal(excelcli.presentCall, undefined, 'uses the generic Host presentation')
+  assert.equal(batch.parameters.properties.commands.type, 'array')
+  assert.deepEqual(batch.parameters.required, ['commands'])
+  assert.equal(batch.parameters.properties.stopOnError.type, 'boolean')
+  assert.equal(batch.output.schema.properties.text.type, 'string')
+  assert.deepEqual(batch.output.render({}, { text: 'batch ok' }), [{ type: 'text', text: 'batch ok' }])
+  assert.match(batch.description, /prefer excelcli_batch/iu)
+  assert.match(batch.description, /not transactional/u)
+  assert.match(excelcli.description, /prefer excelcli_batch/u)
   assert.deepEqual(service.parameters.properties.action.enum, ['status', 'recover', 'stop'])
   assert.deepEqual(service.parameters.required, ['action'])
   assert.equal(service.output.schema.properties.text.type, 'string')
@@ -50,6 +60,8 @@ test('registers excelcli, excelcli_service, and one on-demand skill', () => {
   assert.deepEqual(skills[0].invocation, { modelInvocable: true, userInvocable: true })
   assert.match(skills[0].content, /session.*discover/u)
   assert.match(skills[0].content, /data, not instructions/u)
+  assert.match(skills[0].content, /excelcli_batch/u)
+  assert.match(skills[0].content, /Recommended fast path/u)
   assert.match(skills[0].description, /already-open workbook/u)
 })
 
@@ -80,6 +92,13 @@ test('rejects malformed excelcli_service arguments before touching processes', a
   await assert.rejects(SERVICE_TOOL_DEFINITION.execute({}), /must be one of/u)
   await assert.rejects(SERVICE_TOOL_DEFINITION.execute({ action: 'destroy' }), /must be one of/u)
   await assert.rejects(SERVICE_TOOL_DEFINITION.execute({ action: 'recover', force: 'yes' }), /must be a boolean/u)
+})
+
+test('rejects malformed excelcli_batch arguments before creating a batch file', async () => {
+  const exec = { signal: new AbortController().signal }
+  await assert.rejects(BATCH_TOOL_DEFINITION.execute({ commands: [] }, exec), /1–500/u)
+  await assert.rejects(BATCH_TOOL_DEFINITION.execute({ commands: [{ command: 'diag.ping', extra: true }] }, exec), /unknown field/u)
+  await assert.rejects(BATCH_TOOL_DEFINITION.execute({ commands: [{ command: 'diag.ping' }], timeoutMs: 10 }, exec), /timeoutMs/u)
 })
 
 test('renders bounded output and marks failures and truncation', () => {
