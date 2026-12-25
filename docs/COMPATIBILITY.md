@@ -8,7 +8,7 @@
 |---|---|---|
 | DeepSeek Harness Desktop | `0.3.0-rc.2`、`0.3.0-rc.4` | rc.2 为首次实跑版本；升级到 rc.4 后重新启用，工具/技能注册与真实 Excel 往返均再次通过。 |
 | DSH `engines.dsh` | **未声明（无硬性版本限制）** | `package.json` 不再声明 `engines.dsh`；保留了 `engines.node >= 24.22.3`。DSH 不会仅因自身版本号拒绝加载此插件。 |
-| DSH 公开扩展点 | `ctx.tools.register(definition)`、`ctx.skills.register(definition)`、`defineTool` 风格的工具定义 | 在 rc.4 的安装包源码中再次核对：原始 `ToolDefinition` 仍包含 `name` / `description` / `parameters` / `output.schema` / `output.render` / `execute(args, exec)`；本次实际激活验证通过。 |
+| DSH 公开扩展点 | `ctx.tools.register(definition)`、`ctx.skills.register(definition)`、`ctx.effect(factory)` 释放钩子、`defineTool` 风格的工具定义 | 在 rc.4 的安装包源码中再次核对：原始 `ToolDefinition` 仍包含 `name` / `description` / `parameters` / `output.schema` / `output.render` / `execute(args, exec)`；`ctx.effect(() => async () => cleanup)` 是 DSH 自带插件使用的释放模式，1.1.0 用以在 DSH 正常退出/卸载时停止 ExcelMcp。 |
 | ExcelMcp / excelcli | `2.6.13`（npm `latest`，2026-11-19 发布） | `package.json` 精确锁定；原生平台包由 wrapper 的 optional dependencies 安装。 |
 | 平台 | Windows 桌面 x64（本次机器） | 包声明 `dsh.bundle.platforms: ["win32"]`；ExcelMcp 运行时支持 x64 与 ARM64。 |
 | Excel | 16.0.17932.21222（Microsoft 365 桌面版，本机 Office16） | 需要登录用户的交互式桌面；最低要求为 Excel 2016。 |
@@ -27,10 +27,10 @@ DSH 升级很快：2026-12-11 到 2026-12-17 间连续出现 `0.3.0-alpha.1`、`
 刻意保持很小：
 
 1. Bundle：`package.json` 的 `dsh.bundle.patch` / `platforms`、`cordis.patch.yml` 的插入行。没有 `engines.dsh` 版本闸门。
-2. Host 服务：`ctx.skills.register(definition)`、`ctx.tools.register(definition)`。工具定义保持原始 `ToolDefinition` 形状；不导入任何 `@deepseek-ai/dsh-*` 包，因此没有 DSH peer dependency 的安装锁步问题（只依赖通用 schema 库 `@deepseek-ai/schemastery` 来声明可选配置）。
-3. 插件入口：ESM 导出 `name`、`inject = ['tools','skills']`、`apply(ctx)`；注册随插件上下文自动清理。
+2. Host 服务：`ctx.skills.register(definition)`、`ctx.tools.register(definition)`。注册两个原始 `ToolDefinition`：`excelcli`（工作簿操作）与 `excelcli_service`（服务状态/回收/停止）。不导入任何 `@deepseek-ai/dsh-*` 包，因此没有 DSH peer dependency 的安装锁步问题（只依赖通用 schema 库 `@deepseek-ai/schemastery` 来声明可选配置）。
+3. 插件入口：ESM 导出 `name`、`inject = ['tools','skills']`、`apply(ctx)`；工具/技能随上下文自动清理，`ctx.effect` 的异步 disposer 在正常退出或插件卸载时通过 ExcelMcp CLI 的 `service stop` 安全退出后台服务（必要时仅强制结束 ExcelMcp 的 `excelcli.exe` service/worker，绝不结束 Excel）。
 
-不依赖：Client 插槽、React 组件、主题 token、`cliAccounts`、`upstreamSkills`、`subprocess`、Session 投影、Session 事件、`systemPrompt` waterfall、MCP client。
+不依赖：Client 插槽、React 组件、主题 token、`cliAccounts`、`upstreamSkills`、DSH `subprocess` 服务、Session 投影、Session 事件、`systemPrompt` waterfall、MCP client。服务管理仅在工作簿需要时用 Node 子进程调用 Windows 自带的 Windows PowerShell 读取 `Win32_Process`；没有后台轮询定时器。
 
 ## DSH 升级步骤
 
@@ -39,9 +39,9 @@ DSH 升级很快：2026-12-11 到 2026-12-17 间连续出现 `0.3.0-alpha.1`、`
 3. 运行 `test/adapter.test.mjs` 与真实 DSH 注册冒烟测试；确认：
    - bundle 能安装并激活（`plugin_manager` 结果为 `applied` 或被文档认可的状态）；
    - `cordis_inspect` 的 `Config.listConfigs` 能看到 `include:excelcli`，状态为 `schema`；
-   - 运行中的工具目录能看到 `excelcli`，且 schema 与描述完整；当前会话技能目录能看到 `excelcli-live`；
+   - 运行中的工具目录能看到 `excelcli` 与 `excelcli_service`，且 schema 与描述完整；当前会话技能目录能看到 `excelcli-live`；
    - 调用 `excelcli ["--version"]` 与一次真实工作簿操作验证执行、超时/取消与错误返回；
-   - 卸载/禁用后工具和技能都消失，Excel 工作簿/服务不受影响。
+   - `excelcli_service status/recover/stop` 只作用于 ExcelMcp 进程、不关闭 Excel；卸载/禁用后工具和技能都消失，Excel 工作簿保持打开。
 4. 如果 `ctx.tools` / `ctx.skills` 接口发生变化，只需改 `index.js` 的注册适配；`src/excelcli.js`、技能内容和固定 CLI 依赖保持不动。若 DSH 持续修改这些接口到不值得维护，改用 `@deepseek-ai/dsh-mcp-client` 配置连接 ExcelMcp MCP Server 作为回退（届时会放弃单工具/单技能的轻量路径）。
 5. 若测试通过，更新兼容矩阵、版本号与 CHANGELOG。本插件按用户要求不设 `engines.dsh`；因此未来不兼容的版本不会被版本号提前拦截，升级后务必先看插件是否成功激活。
 
@@ -53,7 +53,7 @@ DSH 升级很快：2026-12-11 到 2026-12-17 间连续出现 `0.3.0-alpha.1`、`
 2. 修改 `package.json` 中 `@sbroenne/excelcli` 的精确版本，执行 `pnpm install --ignore-scripts`，确认平台运行时版本一致。
 3. 运行全部单元测试和真实 Excel 冒烟：发现已打开工作簿、附着、读取、写值、写公式、重算、读回、保存、关闭会话。
 4. 更新 `skills/excelcli-live/SKILL.md` 中确实受影响的流程（通常只依赖帮助发现，不需要改）。
-5. 注意后台服务不会随文件替换而自动升级。用户应先保存/关闭工作簿会话并按 `service --help` 停止服务；下一个命令将由新二进制启动。插件不自动停服务，避免杀掉用户正在使用的 Excel。
+5. 注意后台服务不会随文件替换而自动升级。更新插件前应先完成操作并明确保存需要保留的更改，再调用 `excelcli_service {"action":"stop"}`（或 `service --help`）；它只停止 ExcelMcp，不保存或关闭 Excel。下一个命令会启动新二进制。禁用/重载插件或 DSH 正常退出时，1.1.0 的 `ctx.effect` 也会自动执行该清理。
 6. 更新版本号与 CHANGELOG，再通知用户升级插件。
 
 ## 常见故障定位
@@ -62,4 +62,6 @@ DSH 升级很快：2026-12-11 到 2026-12-17 间连续出现 `0.3.0-alpha.1`、`
 - **没有 `excelcli` 工具/技能**：确认 bundle 已启用；查看插件管理器结果与 `Config.listConfigs` 中是否存在 `include:excelcli`。本插件没有 `engines.dsh` 版本门槛；如果 DSH 报告激活失败，通常是公开扩展点发生变化，按上面的 DSH 升级步骤处理。
 - **工具返回退出码非零**：模型应先读 stderr/JSON error，用 `--help` 修正语法；不要盲目重复写操作。很多写操作的默认覆盖策略是 `reject-nonempty`，需要用户明确授权的覆盖才可传 `--overwrite-policy allow`。
 - **输出乱码**：`-q` 的 JSON 是 ASCII 安全的首选。帮助文本若出现 OEM 编码问题，插件按系统区域设置的代码页解码；其他语言环境的映射在 `src/excelcli.js` 的 `fallbackOutputEncoding()` 中维护。
-- **超时/取消**：返回 `exitCode: 124` 且 `timedOut: true`（内部超时）或调用方 AbortError。后台 Excel 工作可能仍在进行；先 `session list`/读回检查状态，不要立即重试。
+- **超时/取消**：返回 `exitCode: 124` 且 `timedOut: true`（内部超时）或调用方 AbortError。`autoRecover=true` 时插件随后至多执行一次有界的 ExcelMcp service/worker 回收与只读 discover，并把结果写入原始结果的 stderr 和 `%LOCALAPPDATA%\dsh-excelcli\lifecycle-log.jsonl`；它不重放原命令。之后先 `session list`/重新 discover 并读回受影响范围，不要立即重试写操作。
+- **多次超时、worker 高 CPU 或怀疑僵死**：调用 `excelcli_service {"action":"status"}` 看 `orphaned` / `suspected-stuck` / `unresponsive` 结论；需要时 `{"action":"recover"}`。不要手动结束 `EXCEL.EXE`，也不要因超时自动重放写操作。
+- **DSH 退出后仍有 excelcli 进程**：正常退出应通过 `ctx.effect` 停掉 service/worker；如果 DSH 被强制终止或崩溃，`ctx.effect` 可能没有机会执行。下次启动后可用 `excelcli_service {"action":"status"}` 检查并 `recover` 遗留的孤儿 worker。

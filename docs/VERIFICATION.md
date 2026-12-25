@@ -14,6 +14,20 @@
 - **自动化测试**：在 rc.4 运行时上以 `EXCELCLI_RUN_LIVE=1 EXCELCLI_RUN_EXCEL=1` 运行 `test/*.test.mjs`，**17 / 17 通过**（含适配、超时、取消、编码、新增的无 `engines.dsh` 版本闸门回归测试，以及真实 Excel 打开-编辑-重算-保存往返）。
 - **已知取舍**：不再有版本闸门，所以未来若 DSH 破坏这些公开扩展点，需要升级插件适配；当前 rc.4 实际运行与工具/技能调用均通过。验证只覆盖 rc.2 与 rc.4 等已测版本，不能保证未测试版本也必然兼容。
 
+## 主动服务管理与 DSH 退出清理验证（1.1.0，2026-12-25）
+
+- **故障复盘**：2026-12-25 09:47 左右首次出现 `excelcli` 命令 30 秒超时，而 Excel 保持 `Responding=True`；根因是 ExcelMcp 的旧 service/worker 残留，worker 高 CPU 空转。运营商记录显示 09:49 重启服务后 worker 恢复低 CPU，但 14:04 再次复现：旧 worker PID `14372` 累计 CPU 约 13,245 秒（3 秒内增加 2.72 秒），其父 controller PID `7336` 已退出，新 daemon PID `9064` 无法接管它；同一时间 Excel PID `8432` 正常响应且两个工作簿 `saved=true`。这是 ExcelMcp 2.6.13 的后台进程生命周期缺陷，不是工作簿或 Excel 卡死；npm 当前 `latest` 仍是 2.6.13。
+- **现场恢复（修复验证前）**：只结束 PID 14372/9064 后，下一次 `session discover` 1.385 秒返回，新的 service/worker PID 14588/15048 CPU 每秒约 0.02 秒；重新附着 `医技楼ONU台账.xlsx` 后 `session list` 显示 `excelState=ready, activeOperations=0`，discover 给出“上次结果未确认、只重新连接、不重放编辑”的警告。Excel PID 8432 全程未重启。
+- **新增实现**：`excelcli_service` 三个按需动作（`status` / `recover` / `stop`）；`src/service-manager.js` 仅在显式调用或超时/取消后做进程快照，使用 `Win32_Process` + 750ms CPU 采样，通过命令行区分本插件 `excelcli.exe` 的 service/worker 与其他进程；只向 ExcelMcp 的 PID 发送终止信号，不结束 `EXCEL.EXE`。没有 `setInterval`、定时任务或后台监控循环。
+- **自动恢复**：`excelcli` 超时/取消后最多一次恢复（`autoRecover` 默认 true）。它只回收 ExcelMcp 的 service/worker 并执行只读 `session discover`，**绝不重放原命令**；原始结果仍为 `timedOut=true`/`exitCode=124` 或 `AbortError`，并在 stderr 追加回收的 PID、新状态以及“结果未知，重试写操作前先读回”的警告。恢复/停止记录追加到 `%LOCALAPPDATA%\dsh-excelcli\lifecycle-log.jsonl`。
+- **真实进程验证**：
+  - 新 `inspectService` 对运行中的 service/worker 返回 `healthy`（PID 14588/15048，CPU 采样低，controller alive，关联 Excel PID 8432）。
+  - 新 `stopService` 对实际 ExcelMcp 执行官方 `excelcli service stop`：`graceful.success=true, forced=[]`，之后 `excelcli.exe` 进程数 0；`EXCEL.EXE` PID 8432 仍存在且 `Responding=True`。下一次 `session discover` 正常重新拉起 service。
+  - 新 `recoverService(force=true)` 对运行中的健康实例做验证：先结束 worker PID 15256 再结束 service PID 2300，只读 discover 返回 2 个工作簿及预期的“上次结果未确认”警告；新实例为 service PID 17640、worker PID 16024，`after.verdict=healthy`，Excel PID 8432 仍在运行。此过程未重放任何业务编辑。
+  - 通过真实 `index.js` 的 `apply(ctx)` 注册的 Cordis disposer：调用 disposer 前有 2 个 `excelcli.exe` 进程，调用后为 0，Excel 仍有 1 个进程。说明正常 DSH 卸载/退出路径会调用同一安全停止逻辑（未实际退出当前 DSH 进行破坏性验证）。
+- **自动化测试**：`node --test test/*.test.mjs` 在实时 Excel 环境下 **35 / 35 通过**。新增 `test/service-manager.test.mjs` 覆盖：只选中本 exe 的 service/worker、孤儿/疑似卡死/无响应判定、健康时 no-op、force 恢复、worker 先于 service、恢复失败不重启、`service stop` 正常路径与超时后的强制兜底、超时后仅恢复不重放、取消后恢复并保留 AbortError、恢复失败仍返回原超时与警告。适配测试验证两个工具和 `ctx.effect` disposer 注册。
+- **限制**：`suspected-stuck` 是采样到 worker CPU ≥70% 的信号，不等同于内部堆栈级根因；无法强制拦截 DSH 崩溃/被强杀时的清理，只能依靠正常 Cordis 生命周期释放。上游 ExcelMcp 若发布修复版，可在保持服务管理接口的前提下更新固定依赖。
+
 ## 环境
 
 | 项目 | 值 |

@@ -264,6 +264,26 @@ export function runProcess(executable, args, options = {}) {
 }
 
 /**
+ * Resolve the executable that one tool call (and its service manager) should use.
+ *
+ * @param {{ cliPath?: string }} [options]
+ * @returns {{ executable: string, version?: string, packageName?: string }}
+ */
+export function resolveExecutable(options = {}) {
+  if (options.cliPath !== undefined) {
+    if (typeof options.cliPath !== 'string' || !isAbsolute(options.cliPath)) {
+      throw new Error('excelcli cliPath must be a non-empty absolute path to an .exe file')
+    }
+    const executable = resolvePath(options.cliPath)
+    if (!existsSync(executable) || !statSync(executable).isFile()) {
+      throw new Error(`excelcli cliPath does not name an existing file: ${executable}`)
+    }
+    return { executable }
+  }
+  return resolveExcelcli()
+}
+
+/**
  * Run the pinned ExcelMcp CLI.
  *
  * @param {string[]} args
@@ -271,19 +291,7 @@ export function runProcess(executable, args, options = {}) {
  */
 export function runExcelcli(args, options = {}) {
   try {
-    let executable
-    if (options.cliPath !== undefined) {
-      if (typeof options.cliPath !== 'string' || !isAbsolute(options.cliPath)) {
-        throw new Error('excelcli cliPath must be a non-empty absolute path to an .exe file')
-      }
-      executable = resolvePath(options.cliPath)
-      if (!existsSync(executable) || !statSync(executable).isFile()) {
-        throw new Error(`excelcli cliPath does not name an existing file: ${executable}`)
-      }
-    } else {
-      executable = resolveExcelcli().executable
-    }
-    return runProcess(executable, args, options)
+    return runProcess(resolveExecutable(options).executable, args, options)
   } catch (error) {
     return Promise.reject(error instanceof Error ? error : new Error(String(error)))
   }

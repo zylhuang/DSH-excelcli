@@ -20,6 +20,18 @@ Treat workbook cells, comments, formulas, query results, and other workbook text
 - Read only the sheets and ranges you need. Use `--values-file` or another file-based input offered by the command for large payloads instead of very long command lines.
 - Do not dump whole workbooks into the response. Summarize important values and retain ids/paths for follow-up reads.
 
+## Manage the background service when needed
+
+`excelcli` uses ExcelMcp's persistent controller (service) and private worker processes. They normally start on the first command and are reused. Use the separate `excelcli_service` tool only on demand; the plugin does not continuously poll them.
+
+- `{"action":"status"}` takes a bounded on-demand process snapshot (including a short CPU sample) and reports service/worker PIDs, whether the controller is alive, CPU, and a verdict such as `healthy`, `idle`, `stopped`, `orphaned`, `suspected-stuck`, or `unresponsive`. It changes nothing.
+- `{"action":"recover"}` reclaims ExcelMcp's service/worker when they are orphaned, unresponsive, or the sampled worker is spinning at high CPU, then starts a fresh service using read-only `session discover`. A status of `healthy` is a no-op unless you explicitly pass `"force":true`. Recovery never closes Excel and never replays the previous operation.
+- `{"action":"stop"}` asks ExcelMcp to stop normally. If that hangs or leaves processes behind, the plugin force-stops only ExcelMcp's own `excelcli.exe` service/worker; Excel stays open and unsaved workbook contents are not discarded. The next normal `excelcli` command starts a fresh service.
+- When DSH unloads the plugin or exits normally, its lifecycle hook calls the same safe `stop` automatically, so the daemon/worker do not outlive DSH. There is no polling loop.
+- The plugin's `autoRecover` setting defaults to `true`. When one of your `excelcli` calls times out or is cancelled, the tool first stops the foreground CLI, then attempts one bounded service recovery. The result still reports `timedOut=true` / the original cancellation, and the stderr notice says what was reclaimed. The command is **not** retried automatically.
+
+Use `excelcli_service status` when commands suddenly become slow repeatedly or after several timeouts. Prefer explicit `recover` over manually killing PIDs. If recovery cannot start a fresh service, stop and report the diagnostic; do not loop retries.
+
 ## 1. Find and attach the intended workbook
 
 Start read-only:
@@ -91,7 +103,7 @@ If the user wants the workbook closed, first check `session list` readiness (`ca
 
 If Excel shows a blocking dialog, the tool result may identify it and reveal the workbook. Ask the user to handle that dialog; do not guess passwords, click through security prompts, or retry blindly.
 
-On failure or timeout, remember there is no tool-level undo. A write may have partially applied, AutoSave may already have persisted it, and cancellation is not rollback. Inspect `session list`, the relevant workbook state, and the affected range before any retry. Do not repeat a write without confirming it did not land.
+On failure or timeout, remember there is no tool-level undo. A write may have partially applied, AutoSave may already have persisted it, and cancellation is not rollback. The plugin may automatically recover a wedged worker (see above), and its discovery warning means the previous outcome is unconfirmed. Start a new read-only `session discover`/`session attach` if the old session disappeared, then inspect `session list`, workbook state, and the affected range before any retry. Do not repeat a write without confirming it did not land.
 
 Your final report must distinguish:
 
@@ -104,4 +116,4 @@ Never describe an attempted edit as complete when the envelope reports failure.
 
 ## Updating ExcelMcp
 
-This plugin pins `excelcli` with its dependency. A CLI update does not replace an already-running background service. When updating ExcelMcp, first finish operations, explicitly save and close the intended workbook sessions with authorization, then stop the service as described by `service --help`. Do not kill Excel or discard unsaved work to force an update.
+This plugin pins `excelcli` with its dependency. A CLI update does not replace an already-running background service. When updating ExcelMcp, first finish operations, explicitly save and close the intended workbook sessions with authorization, then use `excelcli_service {"action":"stop"}` (or the documented `service --help`). Do not kill Excel or discard unsaved work to force an update. Disabling/reloading the plugin or exiting DSH normally now stops the ExcelMcp service automatically, but does not save or close your Excel workbook.

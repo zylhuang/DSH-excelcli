@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0 — 2026-12-25
+
+- Added `excelcli_service` with three explicit actions: `status` (read-only on-demand PID/CPU/controller health snapshot), `recover` (reclaim orphaned, unresponsive, or high-CPU ExcelMcp service/worker and start a fresh controller via read-only discovery), and `stop` (normal `excelcli service stop`, with force fallback only for ExcelMcp processes). It never closes `EXCEL.EXE` and never replays an earlier command.
+- Added bounded `autoRecover` (default `true`): after an `excelcli` timeout or cancellation the plugin attempts one service recovery and appends a clear “outcome unknown / operation not replayed / re-read before retrying writes” notice to the original result. No timers or background polling were added.
+- Added a Cordis `ctx.effect` disposal hook so normal DSH exit, plugin unload, or reload stops the ExcelMcp daemon/worker instead of leaving orphan processes. Stopping does not save, discard, or close user Excel workbooks.
+- Appends recovery/stop outcomes (PIDs, verdicts, discovery warnings) to `%LOCALAPPDATA%\dsh-excelcli\lifecycle-log.jsonl` and updated `excelcli-live` instructions, README, and compatibility notes.
+- Reworked common timeout tests plus new manager tests (35 total with live Excel): health classification, forced recovery, graceful/forced stop, cancellation recovery, and no automatic replay.
+
 ## 1.0.1 — 2026-12-22
 
 - Added a README live demo of a real, already-open Excel workbook: the agent builds a Q4 sales summary from a blank sheet and then changes values only; conditional formatting drives the revenue heatmap, vs-target scale, and PENDING/DONE status colors. Includes animated GIF and H.264 MP4 assets plus deterministic recipe/composition scripts.

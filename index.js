@@ -13,8 +13,15 @@ import {
   DEFAULT_TIMEOUT_MS,
   MAX_TIMEOUT_MS,
   MIN_TIMEOUT_MS,
-  runExcelcli,
+  resolveExecutable,
 } from './src/excelcli.js'
+import {
+  inspectService,
+  recoverService,
+  runWithRecovery,
+  serviceStatusSummary,
+  stopService,
+} from './src/service-manager.js'
 
 export const name = 'dsh-excelcli'
 export const inject = ['tools', 'skills']
@@ -25,9 +32,11 @@ export const inject = ['tools', 'skills']
  */
 export const Config = z.object({
   cliPath: z.string().min(1).description('Absolute path to a different local excelcli.exe. Leave unset to use the pinned dependency.'),
+  autoRecover: z.boolean().default(true).description('After an excelcli timeout or cancellation, try once to reclaim an unresponsive ExcelMcp service/worker. Never retries the timed-out operation.'),
 })
 
 const TOOL_NAME = 'excelcli'
+const SERVICE_TOOL_NAME = 'excelcli_service'
 const SKILL_NAME = 'excelcli-live'
 const SKILL_FILE = fileURLToPath(new URL('./skills/excelcli-live/SKILL.md', import.meta.url))
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u
@@ -36,6 +45,8 @@ const TOOL_DESCRIPTION =
   'Run the Windows ExcelMcp excelcli executable against live desktop Microsoft Excel. ' +
   'Pass an argv array, not a shell string. Use the excelcli-live skill for workbook work; start with ["--help"] ' +
   'or a command help action to discover current syntax. Returns exitCode, bounded stdout/stderr, and timeout status. ' +
+  'After a timeout or cancellation it attempts one bounded recovery of ExcelMcp’s background service and never replays the operation. ' +
+  'Use excelcli_service for explicit status, recover, or stop of the ExcelMcp background service. ' +
   'Requires desktop Excel 2016 or later in this Windows desktop session. Changes are applied by Excel and have no tool-level undo.'
 
 const ARGS_DESCRIPTION =
@@ -44,7 +55,14 @@ const ARGS_DESCRIPTION =
 
 const TIMEOUT_DESCRIPTION =
   `Timeout in milliseconds (integer ${MIN_TIMEOUT_MS}–${MAX_TIMEOUT_MS}; default ${DEFAULT_TIMEOUT_MS}). ` +
-  'On timeout the foreground CLI process is stopped and the result has exitCode 124 and timedOut true.'
+  'On timeout the foreground CLI process is stopped and the result has exitCode 124 and timedOut true. With autoRecover enabled (default), the plugin then checks for and reclaims an unresponsive ExcelMcp worker/service, without closing Excel or replaying the command.'
+
+const SERVICE_TOOL_DESCRIPTION =
+  'Inspect or manage the ExcelMcp background service behind the excelcli tool. ' +
+  'action=status samples the service/worker processes on demand (no background polling) and reports their PIDs, controller liveness, CPU usage, and health verdict. ' +
+  'action=recover safely reclaims an orphaned, unresponsive, or high-CPU suspected-stuck ExcelMcp service/worker and starts a fresh controller via read-only workbook discovery; it never closes Excel or replays a prior command. ' +
+  'action=stop asks ExcelMcp to stop normally and falls back to force-stopping only ExcelMcp processes if needed; Excel stays open. ' +
+  'force=true on recover restarts even a seemingly healthy ExcelMcp service.'
 
 function readSkill() {
   const raw = readFileSync(SKILL_FILE, 'utf8')
@@ -127,19 +145,88 @@ export const TOOL_DEFINITION = {
   },
   async execute(rawArgs, exec) {
     const args = validateToolArgs(rawArgs)
-    return runExcelcli(args.args, {
+    const config = this ?? {}
+    return runWithRecovery(args.args, {
       timeoutMs: args.timeoutMs,
       signal: exec.signal,
-      ...(this?.cliPath === undefined ? {} : { cliPath: this.cliPath }),
+      autoRecover: config.autoRecover !== false,
+      ...(config.cliPath === undefined ? {} : { cliPath: config.cliPath }),
     })
+  },
+}
+
+function validateServiceArgs(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('excelcli_service expects an object with an action')
+  }
+  const record = /** @type {{ action?: unknown, force?: unknown }} */ (value)
+  if (!['status', 'recover', 'stop'].includes(record.action)) {
+    throw new Error('excelcli_service "action" must be one of: status, recover, stop')
+  }
+  if (record.force !== undefined && typeof record.force !== 'boolean') {
+    throw new Error('excelcli_service "force" must be a boolean')
+  }
+  return { action: record.action, force: record.force === true }
+}
+
+function serviceText(report) {
+  const summary = report.summary ?? serviceStatusSummary(report)
+  return `${summary}\n\n${JSON.stringify(report, null, 2)}`
+}
+
+export const SERVICE_TOOL_DEFINITION = {
+  name: SERVICE_TOOL_NAME,
+  description: SERVICE_TOOL_DESCRIPTION,
+  parameters: {
+    type: 'object',
+    properties: {
+      action: {
+        type: 'string',
+        enum: ['status', 'recover', 'stop'],
+        description: 'status = read-only on-demand health snapshot; recover = reclaim stuck/orphaned ExcelMcp and restart; stop = exit ExcelMcp while leaving Excel open.',
+      },
+      force: {
+        type: 'boolean',
+        description: 'Only for action=recover: reclaim even when status looks healthy. Default false.',
+      },
+    },
+    required: ['action'],
+    additionalProperties: false,
+  },
+  output: {
+    schema: {
+      type: 'object',
+      properties: {
+        text: { type: 'string' },
+      },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    render: (_args, value) => [{ type: 'text', text: String(value.text ?? '') }],
+  },
+  async execute(rawArgs, _exec) {
+    const args = validateServiceArgs(rawArgs)
+    const config = this ?? {}
+    const executable = resolveExecutable(config).executable
+    if (args.action === 'status') {
+      const state = await inspectService({ executable, env: process.env })
+      return { text: serviceText(state) }
+    }
+    if (args.action === 'stop') {
+      const report = await stopService({ executable, env: process.env, reason: 'dsh-command' })
+      return { text: serviceText(report) }
+    }
+    const report = await recoverService({ executable, env: process.env, force: args.force, reason: 'dsh-command' })
+    return { text: serviceText(report) }
   },
 }
 
 /**
  * @param {any} ctx
  * @param {{ cliPath?: string } | undefined} [config]
+ * @param {{ stopService?: typeof stopService, manager?: Record<string, unknown> }} [deps]
  */
-export function apply(ctx, config = {}) {
+export function apply(ctx, config = {}, deps = {}) {
   const skill = readSkill()
   ctx.skills.register({
     name: SKILL_NAME,
@@ -159,4 +246,29 @@ export function apply(ctx, config = {}) {
       },
     },
   })
+
+  ctx.tools.register({
+    ...SERVICE_TOOL_DEFINITION,
+    execute: (rawArgs, exec) => SERVICE_TOOL_DEFINITION.execute.call(config, rawArgs, exec),
+  })
+
+  // A DSH plugin scope's disposer runs on normal host shutdown and plugin
+  // unload. ExcelMcp's daemon/worker are separate processes, so DSH must ask
+  // them to leave explicitly instead of abandoning them. The fallback in
+  // stopService only terminates excelcli.exe; Microsoft Excel stays open.
+  ctx.effect(() => async () => {
+    try {
+      const executable = resolveExecutable(config).executable
+      await (deps.stopService ?? stopService)({
+        executable,
+        env: process.env,
+        gracefulTimeoutMs: 4_000,
+        exitWaitMs: 2_000,
+        reason: 'dsh-dispose',
+        ...(deps.manager ?? {}),
+      })
+    } catch {
+      // Shutdown must never be blocked or failed by best-effort process cleanup.
+    }
+  }, 'dsh-excelcli: stop ExcelMcp on DSH exit')
 }
