@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Verified the GitHub-installed `dsh-excelcli@1.2.0` on DSH Desktop `0.3.0-rc.5`: 45/45 tests passed with live Excel, all three tools and the skill loaded, `excelcli_batch` completed a real write/read/save round trip, `excelcli_service` reported the installed-path service healthy, and the rc.5 Cordis disposal hook stopped ExcelMcp while leaving Excel open. No code changes were required.
+
 ## 1.2.0 — 2026-12-25
 
 - Added `excelcli_batch` inside the existing `dsh-excelcli` plugin (no new plugin/package): it validates 1–500 upstream batch entries, writes a plugin-owned temp JSON file, runs one managed `excelcli batch` process, removes the temp file, and returns a compact per-command summary (preserving successful `data`, explicit failures/missing counts, stderr only on failure, 96 KiB bound with data omission notice). Supports top-level `sessionId`, per-entry overrides, `stopOnError` (default true) and whole-batch `timeoutMs`. Timeout recovery never replays a batch; batch is explicitly not transactional.

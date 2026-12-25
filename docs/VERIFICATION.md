@@ -14,6 +14,15 @@
 - **自动化测试**：在 rc.4 运行时上以 `EXCELCLI_RUN_LIVE=1 EXCELCLI_RUN_EXCEL=1` 运行 `test/*.test.mjs`，**17 / 17 通过**（含适配、超时、取消、编码、新增的无 `engines.dsh` 版本闸门回归测试，以及真实 Excel 打开-编辑-重算-保存往返）。
 - **已知取舍**：不再有版本闸门，所以未来若 DSH 破坏这些公开扩展点，需要升级插件适配；当前 rc.4 实际运行与工具/技能调用均通过。验证只覆盖 rc.2 与 rc.4 等已测版本，不能保证未测试版本也必然兼容。
 
+## DSH 0.3.0-rc.5 兼容性复验（2026-12-25）
+
+- 升级后 `cordis_inspect Runtime.getVersion` 返回 `0.3.0-rc.5`；profile 仍为 `github:zylhuang/DSH-excelcli#v1.2.0` 的安装副本（1.2.0，非链接，未声明 `engines.dsh`），`Config.listConfigs(name=dsh-excelcli)` 返回 `include:excelcli / status: schema`。
+- rc.5 安装包的升级指南索引没有 rc.3/rc.4/rc.5 新条目（最新仍为 rc.2，不涉及本插件表面）；以实际调用验证为准。
+- 在 Node 24.22.3 上以 `EXCELCLI_RUN_LIVE=1 EXCELCLI_RUN_EXCEL=1` 运行完整 `test/*.test.mjs`：**45 / 45 通过**。
+- 真实 DSH 工具：`excelcli session open` 打开一次性副本 `.test-output/rc5-e2e.xlsx`（session `1a9af03aedeb433d8da9aff324ce1288`），`excelcli_batch` 3/3 成功（set-values `E2=96`，读回 `E2:F2=[[96,1152]]`，session.save `saved=true`），读回摘要无 stderr 噪声，随后 `session close --save` exitCode 0。
+- 服务与卸载钩子：清理测试路径差异后，安装副本启动 `session discover` → `excelcli_service status` 报告 `healthy`（service 7892 / worker 10700，controller alive，Excel 8432，responsive true）；在 rc.5 宿主中 `plugin_manager set_bundle(enabled=false)` 触发 Cordis disposer，`lifecycle-log.jsonl` 显示 `dsh-dispose ok=true graceful.success=true forced=0 after=stopped`，`excelcli.exe` 数量 0、Excel PID 8432 `Responding=True`；重新启用 `applied` 后三个工具定义与技能重新出现（系统工具 schema 刷新可见）。
+- 结论：v1.2.0 在 DSH `0.3.0-rc.5` 上完全可用，无需升级插件或修改代码；当前服务因卸载钩子验证而已停止，下一次 excelcli 调用自动启动。
+
 ## 批量工具与 Agent 效率优化验证（1.2.0，2026-12-25）
 
 - **仍是同一个 `dsh-excelcli` 插件**：仅升级现有仓库/包到 `1.2.0`，没有新增独立插件或包。插件现在在同一进程内注册三个工具：`excelcli`、`excelcli_batch`、`excelcli_service`，并更新同一个 `excelcli-live` 技能。
