@@ -14,6 +14,15 @@
 - **自动化测试**：在 rc.4 运行时上以 `EXCELCLI_RUN_LIVE=1 EXCELCLI_RUN_EXCEL=1` 运行 `test/*.test.mjs`，**17 / 17 通过**（含适配、超时、取消、编码、新增的无 `engines.dsh` 版本闸门回归测试，以及真实 Excel 打开-编辑-重算-保存往返）。
 - **已知取舍**：不再有版本闸门，所以未来若 DSH 破坏这些公开扩展点，需要升级插件适配；当前 rc.4 实际运行与工具/技能调用均通过。验证只覆盖 rc.2 与 rc.4 等已测版本，不能保证未测试版本也必然兼容。
 
+## DSH 0.4.0-rc.1 兼容性复验（2026-12-29）
+
+- 升级后 `Runtime.getVersion = 0.4.0-rc.1`；profile 的 `github:zylhuang/DSH-excelcli#v1.2.0` 安装副本（1.2.0，非链接，无 `engines.dsh`）保持原样，升级后无需重装。`Config.listConfigs(name=dsh-excelcli)` 返回 `include:excelcli / status: schema`。
+- 升级指南索引仍到 `v0.4.0-alpha.3` / `v0.3.0-rc.4` 等（没有单独 rc.1 迁移条目）；官方 v0.4.0-rc.1 发布说明的主要变更为会话全文搜索、辅助模型配置、多目录工作区、CUA/插件管理/预览优化，以及面向开发者的 Cordis/Agent/Session/Forge/PTC 接口调整。本插件使用的 `ctx.tools.register`、`ctx.skills.register`、`ctx.effect` 与 `ToolDefinition` 接口无需迁移。
+- 自动测试（Node 24.22.3，`EXCELCLI_RUN_LIVE=1 EXCELCLI_RUN_EXCEL=1`）**45 / 45 通过**。
+- 真实 DSH 工具：`excelcli` 打开一次性副本（`.test-output/rc1-040-e2e.xlsx`，session `3acd278a844b4ea291b3bfb31aaedb30`）；`excelcli_batch` 一次执行 `set-values E2=97`、`get-values E2:F2`、`session.save` → `3/3` 成功、读回 `[[97,1164]]`、`saved=true`；关闭保存 exitCode 0。`excelcli_service status` 在卸载测试前返回 `healthy`（service 20208 / worker 19520，Excel 15456，responsive true）。
+- 在 rc.1 宿主禁用 `dsh-excelcli` bundle 触发 Cordis disposer：`lifecycle-log.jsonl` 最后记录 `action=stop reason=dsh-dispose ok=true graceful.success=true forced=0 before=healthy after=stopped`；`excelcli.exe` 2→0，Excel PID 15456 仍 `Responding=True`。重新启用 `applied`，系统工具定义刷新出现 `excelcli`、`excelcli_batch`、`excelcli_service` 及技能 `excelcli-live`。
+- 结论：v1.2.0 在 DSH `0.4.0-rc.1` 上兼容，无需升级插件或改代码；当前服务因卸载验证处于 stopped，下一次调用自动启动。
+
 ## DSH 0.3.0-rc.5 兼容性复验（2026-12-25）
 
 - 升级后 `cordis_inspect Runtime.getVersion` 返回 `0.3.0-rc.5`；profile 仍为 `github:zylhuang/DSH-excelcli#v1.2.0` 的安装副本（1.2.0，非链接，未声明 `engines.dsh`），`Config.listConfigs(name=dsh-excelcli)` 返回 `include:excelcli / status: schema`。

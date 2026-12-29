@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Verified the GitHub-installed `dsh-excelcli@1.2.0` on DSH Desktop `0.4.0-rc.1`: configuration loaded without reinstalling, all three tools and `excelcli-live` were available, 45/45 tests passed with live Excel, `excelcli_batch` wrote/read/saved a real workbook (`E2=97`, `F2=1164`), `excelcli_service status` was healthy, and the rc.1 Cordis disposal hook gracefully stopped ExcelMcp while leaving Excel open. No code changes or migration were required.
 - Verified the GitHub-installed `dsh-excelcli@1.2.0` on DSH Desktop `0.3.0-rc.5`: 45/45 tests passed with live Excel, all three tools and the skill loaded, `excelcli_batch` completed a real write/read/save round trip, `excelcli_service` reported the installed-path service healthy, and the rc.5 Cordis disposal hook stopped ExcelMcp while leaving Excel open. No code changes were required.
 
 ## 1.2.0 — 2026-12-25

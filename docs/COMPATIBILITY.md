@@ -6,7 +6,7 @@
 
 | 项目 | 已验证值 | 说明 |
 |---|---|---|
-| DeepSeek Harness Desktop | `0.3.0-rc.2`、`0.3.0-rc.4`、`0.3.0-rc.5` | rc.2 为首次实跑版本；rc.4 已验证并解除版本限制；rc.5 上已安装的 `v1.2.0` 直接通过三个工具、批量 Excel 往返、45 项测试和插件卸载清理钩子验证，无需改代码或重新安装。 |
+| DeepSeek Harness Desktop | `0.3.0-rc.2`、`0.3.0-rc.4`、`0.3.0-rc.5`、`0.4.0-rc.1` | rc.2 首次实跑；rc.4 解除版本限制；rc.5 兼容性复验；0.4.0-rc.1（2026-12-29）上已安装的 `v1.2.0` 直接通过配置加载、三个工具、批量真实 Excel 往返、45 项测试与 Cordis 卸载钩子验证，无需改代码或重新安装。 |
 | DSH `engines.dsh` | **未声明（无硬性版本限制）** | `package.json` 不再声明 `engines.dsh`；保留了 `engines.node >= 24.22.3`。DSH 不会仅因自身版本号拒绝加载此插件。 |
 | DSH 公开扩展点 | `ctx.tools.register(definition)`、`ctx.skills.register(definition)`、`ctx.effect(factory)` 释放钩子、`defineTool` 风格的工具定义 | 在 rc.4 的安装包源码中再次核对：原始 `ToolDefinition` 仍包含 `name` / `description` / `parameters` / `output.schema` / `output.render` / `execute(args, exec)`；`ctx.effect(() => async () => cleanup)` 是 DSH 自带插件使用的释放模式，1.1.0 用以在 DSH 正常退出/卸载时停止 ExcelMcp。 |
 | ExcelMcp / excelcli | `2.6.13`（npm `latest`，2026-11-19 发布） | `package.json` 精确锁定；原生平台包由 wrapper 的 optional dependencies 安装。 |
@@ -30,6 +30,16 @@ DSH 升级很快：2026-12-11 到 2026-12-17 间连续出现 `0.3.0-alpha.1`、`
 - 真实 DSH 工具路径：`excelcli_service status` 正常；`excelcli session open` 打开 `.test-output/rc5-e2e.xlsx` 后，`excelcli_batch` 一次完成 3 条命令（`E2=96`、读取 `E2:F2`、保存），返回 `3/3`、读回 `[[96,1152]]`、`saved=true`；关闭保存成功。
 - 清理 DEV 测试启动的后台服务后，经安装副本的 `excelcli` 重新 discover，`excelcli_service status` 返回 `healthy`（service PID 7892 / worker PID 10700，Excel PID 8432，`responsiveness.responsive=true`）。随后在 rc.5 中禁用 bundle：日志最后一条为 `action=stop, reason=dsh-dispose, ok=true, graceful.success=true, forced=0, after=stopped`，`excelcli.exe` 进程数从 2 变为 0，而 Excel PID 8432 仍为 `Responding=True`。重新启用返回 `application: applied`，系统工具定义成功刷新出 `excelcli`、`excelcli_batch`、`excelcli_service` 三个工具及 `excelcli-live` 技能。
 - 结论：**rc.5 兼容，无需代码改动或新版本**；仅补充本记录。
+
+## rc.5 → 0.4.0-rc.1 核对记录（2026-12-29）
+
+- 运行时 `Runtime.getVersion = 0.4.0-rc.1`；当前 profile 仍是 `github:zylhuang/DSH-excelcli#v1.2.0` 的 GitHub 安装副本（普通目录、version `1.2.0`、无 `engines.dsh`）。重装未发生，升级后 `Config.listConfigs(name=dsh-excelcli)` 已返回 `include:excelcli / status: schema`。
+- 查阅官方发布说明 [DSH v0.4.0-rc.1](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.1)（2026-12-26 发布，汇总 rc.5 后变更）：用户向新增会话全文搜索、按任务配置辅助模型、多目录工作区及长会话体验/CUA/插件管理/预览等改进；开发者向主要是 Cordis 监听选项与服务键分隔符迁移、Fiber `signal`/`task()`、Agent/Session/Forge/PTC 接口重构及部分工具/注册表机制移除。本插件不使用 `ctx.on/once`、Agent 工厂、Session 持久化、Forge、workspace 或 PTC 运行时，只依赖公开的 `ctx.tools.register` / `ctx.skills.register` / `ctx.effect` 与原始 `ToolDefinition`；这些在 rc.1 实际加载与调用中仍正常。
+- 完整测试（Node 24.22.3，`EXCELCLI_RUN_LIVE=1 EXCELCLI_RUN_EXCEL=1`）：**45 / 45 通过**。
+- 真实 DSH 工具路径：`excelcli -q session open` 打开一次性副本 `.test-output/rc1-040-e2e.xlsx`；`excelcli_batch` 一次完成 3 条命令（`range.set-values E2=97`、`range.get-values E2:F2`、`session.save`），返回 `Batch succeeded: 3/3 commands in one excelcli call.`，读回 `[[97,1164]]`、`saved=true`，随后 `session close --save` exitCode 0。
+- 服务状态：`excelcli_service status` 报告 `healthy`，service PID 20208（用户 profile 安装路径）、worker PID 19520、controller alive、关联 Excel PID 15456、`responsiveness.responsive=true`。
+- 生命周期：在 rc.1 中真实禁用 `dsh-excelcli` bundle → `application=applied`；最新 `lifecycle-log.jsonl` 为 `action=stop, reason=dsh-dispose, ok=true, graceful.success=true, forced=0, before=healthy, after=stopped`，`excelcli.exe` 数量 2→0，Excel PID 15456 仍 `Responding=True`。重新启用后 `application=applied`，系统工具 schema 刷新出 `excelcli`、`excelcli_batch`、`excelcli_service`，`excelcli-live` 技能恢复。
+- 结论：**0.4.0-rc.1 兼容，无需代码改动或新版本**。升级后的 Cordis 生命周期变化没有破坏本插件；当前服务因卸载钩子验证已停止，下一次 excelcli 调用会自动启动。
 
 ## 插件依赖的 DSH 表面
 
